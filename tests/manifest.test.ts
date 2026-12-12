@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { build } from 'wxt';
 
-test('the MV3 popup ships without access to websites', async () => {
+test('the toolbar click reaches the worker without a popup intercepting it', async () => {
   const { manifest } = await build({ outDir: '.output/test' });
 
-  expect(manifest.manifest_version).toBe(3);
-  expect(manifest.action?.default_popup).toBe('popup.html');
-  expect(manifest.permissions ?? []).toEqual([]);
-  expect(manifest.host_permissions ?? []).toEqual([]);
-  expect(manifest.content_scripts ?? []).toEqual([]);
+  expect(manifest.action).toBeDefined();
+  expect(manifest.action?.default_popup).toBeUndefined();
+  expect(manifest.background).toHaveProperty('service_worker');
+  expect(manifest.options_ui?.open_in_tab).toBe(true);
+  expect(manifest.content_scripts?.[0]?.matches).toEqual(['http://*/*', 'https://*/*']);
+  expect(manifest.permissions).toEqual(['storage']);
 });
