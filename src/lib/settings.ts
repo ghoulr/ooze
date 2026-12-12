@@ -1,10 +1,12 @@
 import { storage } from 'wxt/utils/storage';
+import type { Language } from './language';
 import type { Thinking } from './thinking';
 
 export interface Settings {
   apiBase: string;
   apiKey: string;
   model: string;
+  targetLanguage?: Language;
   thinking?: Thinking;
 }
 

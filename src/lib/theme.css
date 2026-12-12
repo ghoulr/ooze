@@ -1,0 +1,10 @@
+[data-ooze-theme] {
+  color-scheme: light dark;
+  --accent: light-dark(#105648, #88e6bc);
+  --muted: light-dark(#5a6a64, #abbbb4);
+  --panel: light-dark(white, #192420);
+  --border: light-dark(#d3dcd6, #41544c);
+}
+
+[data-ooze-theme="light"] { color-scheme: light; }
+[data-ooze-theme="dark"] { color-scheme: dark; }

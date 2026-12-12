@@ -21,6 +21,12 @@ test('selection uses its article group before page translation and after restori
   expect(context('b')).toBe(last);
 });
 
+test('Chinese paragraphs stay in the source when translating to other languages', () => {
+  const text = '今天我们沿着河岸散步，看到了一座石桥。';
+  const { context } = reader(`<p>${text}</p>`);
+  expect(context('p')).toBe(text);
+});
+
 test('selections stop using the old article when its content changes or disappears', () => {
   const { document, context } = reader('<nav>Menu</nav><p>We walked along the river bank.</p><p>It was a warm day.</p>');
   expect(context('p')).toBe('We walked along the river bank.\n\nIt was a warm day.');

@@ -1,7 +1,16 @@
 import { expect, test } from 'bun:test';
 import { apiUrl, listModels } from '../src/lib/api';
+import { browserLanguage } from '../src/lib/language';
 import { thinkingParams } from '../src/lib/thinking';
 import { translate } from '../src/lib/translate';
+
+test('browser locales resolve by language and Chinese script with a Simplified Chinese fallback', () => {
+  expect(browserLanguage('en-GB')).toBe('en');
+  expect(browserLanguage('zh-HK')).toBe('zh-TW');
+  expect(browserLanguage('zh-Hans-HK')).toBe('zh-CN');
+  expect(browserLanguage('zh-Hant')).toBe('zh-TW');
+  expect(browserLanguage('it-IT')).toBe('zh-CN');
+});
 
 test('preserves custom API paths and query parameters without duplicating the endpoint', () => {
   const expected = 'https://example.org/proxy/v1/chat/completions?version=1';
@@ -21,12 +30,15 @@ test('sends the selection as user content and returns only the translated text',
       return Response.json({ choices: [{ message: { content: '  你好！\n' } }] });
     },
   });
-  const settings = { apiBase: server.url.href, apiKey: 'example', model: 'test-model' };
-  expect(await translate(settings, 'Hello!')).toEqual({ text: '你好！' });
+  const settings = { apiBase: server.url.href, apiKey: 'example', model: 'test-model', targetLanguage: 'zh-CN' } as const;
+  expect(await translate(settings, 'Hello!')).toEqual({ text: '你好！', target: 'zh-CN' });
   expect(authorization!).toBe('Bearer example');
   expect(body).toMatchObject({
     model: settings.model,
-    messages: [expect.objectContaining({ role: 'system' }), { role: 'user', content: 'Hello!' }],
+    messages: [
+      expect.objectContaining({ role: 'system', content: expect.stringContaining('Simplified Chinese') }),
+      { role: 'user', content: 'Hello!' },
+    ],
   });
 });
 
@@ -39,7 +51,7 @@ test('a keyless API returning an empty completion reports a failure', async () =
       return Response.json({ choices: [] });
     },
   });
-  const result = await translate({ apiBase: server.url.href, apiKey: '', model: 'local' }, 'Hello');
+  const result = await translate({ apiBase: server.url.href, apiKey: '', model: 'local', targetLanguage: 'ja' }, 'Hello');
   expect(result).toEqual({ error: expect.stringContaining('没有返回译文') });
 });
 
@@ -86,12 +98,13 @@ test('single and batched requests share a prefix and preserve paragraph-local fo
       return Response.json({ choices: [{ message: { content: '译文' } }] });
     },
   });
-  const settings = { apiBase: server.url.href, apiKey: '', model: 'test-model' };
+  const settings = { apiBase: server.url.href, apiKey: '', model: 'test-model', targetLanguage: 'ja' } as const;
   const context = 'Title\n\nFirst link\n\nSecond link';
   const texts = ['<a1>First link</a1>', '<strong>Second <a1>link</a1></strong>'];
   await translate(settings, 'Title', context);
   await translate(settings, texts, context);
   expect(messages[0]![0]).toEqual(messages[1]![0]);
+  expect(messages[0]![0]!.content).toContain('Japanese');
   for (const request of messages) expect(request[1]!.content.startsWith(`<context>\n${context}\n</context>\n`)).toBe(true);
   expect(messages[0]!.map(m => m.content).join(' ')).not.toMatch(/JSON array|\[id, translation\]/i);
   expect(messages[0]![1]!.content.endsWith('Target: Title')).toBe(true);
@@ -110,9 +123,9 @@ test('single translations unwrap accidental batch replies without losing formatt
       return Response.json({ choices: [{ message: { content: replies.shift() } }] });
     },
   });
-  const settings = { apiBase: server.url.href, apiKey: '', model: 'test' };
+  const settings = { apiBase: server.url.href, apiKey: '', model: 'test', targetLanguage: 'zh-CN' } as const;
   const context = 'Risk report\n\nTwo updates';
-  expect(await translate(settings, 'Latest <a1>Risk Report</a1>', context)).toEqual({ text: first });
-  expect(await translate(settings, 'Two updates.<a1>1</a1>', context)).toEqual({ text: second });
-  expect(await translate(settings, '["Hello"]')).toEqual({ text: '["你好"]' });
+  expect(await translate(settings, 'Latest <a1>Risk Report</a1>', context)).toEqual({ text: first, target: 'zh-CN' });
+  expect(await translate(settings, 'Two updates.<a1>1</a1>', context)).toEqual({ text: second, target: 'zh-CN' });
+  expect(await translate(settings, '["Hello"]')).toEqual({ text: '["你好"]', target: 'zh-CN' });
 });

@@ -2,13 +2,16 @@
   import { onMount } from 'svelte';
   import { browser } from 'wxt/browser';
   import { readSource, renderTranslation, type Source } from './format';
+  import { languages, type Language } from './language';
   import { createPageTranslator, requestTranslation } from './page';
+  import { theme } from './theme';
 
   let { host }: { host: HTMLElement } = $props();
   let selection: Source = { text: '', links: [] };
   let anchor: Node | null = null;
   let panel = $state<'button' | 'loading' | 'result' | 'error'>();
   let content = $state('');
+  let target = $state<Language>();
   let notice = $state('');
   let failed = $state(false);
   let x = $state(0);
@@ -28,8 +31,8 @@
   });
 
   onMount(() => {
-    function onMessage(message: { type: string }) {
-      if (message.type === 'toggle') void page.toggle();
+    function onMessage(message: { type: string; target: Language }) {
+      if (message.type === 'toggle') void page.toggle(message.target);
     }
     browser.runtime.onMessage.addListener(onMessage);
     return () => {
@@ -76,6 +79,7 @@
       content = result.error;
     } else {
       panel = 'result';
+      target = result.target;
       content = result.text;
     }
   }
@@ -98,7 +102,8 @@
 />
 
 {#if panel}
-  <div class="anchor" style:left="{left}px" style:top="{top}px" bind:offsetWidth={width} bind:offsetHeight={height}>
+  <div class="anchor" data-ooze-theme={$theme} style:left="{left}px" style:top="{top}px"
+    bind:offsetWidth={width} bind:offsetHeight={height}>
     {#if panel === 'button'}
       <button class="translate" onmousedown={(e) => e.preventDefault()} onclick={translate}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -109,13 +114,14 @@
     {:else}
       <section aria-label="划词翻译" lang="zh-CN">
         <header>
-          <b>Ooze</b><span>简体中文</span>
+          <b>Ooze</b>
+          {#if panel === 'result' && target}<span>{languages[target].label}</span>{/if}
           <button aria-label="关闭" onclick={close}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </header>
         {#if panel === 'result'}
-          <div role="status" {@attach (node) => renderTranslation(node, content, selection.links)}></div>
+          <div role="status" lang={target} {@attach (node) => renderTranslation(node, content, selection.links)}></div>
         {:else}
           <div role="status">{panel === 'loading' ? '正在翻译…' : content}</div>
         {/if}
@@ -125,7 +131,7 @@
   </div>
 {/if}
 {#if notice}
-  <div class="notice" role="status">{notice}
+  <div class="notice" data-ooze-theme={$theme} role="status">{notice}
     {#if failed}<button class="settings" onclick={settings}>打开设置</button>{/if}
   </div>
 {/if}
@@ -135,7 +141,7 @@
     position: fixed;
     z-index: 2147483647;
     font: 14px/1.6 system-ui, sans-serif;
-    color: #172e26;
+    color: light-dark(#172e26, #edf6ef);
     direction: ltr;
     text-align: left;
   }
@@ -152,27 +158,27 @@
   .translate, .notice {
     padding: 7px 13px;
     gap: 7px;
-    background: #105648;
+    background: light-dark(#105648, #185f4e);
     color: white;
     font-weight: 550;
     box-shadow: 0 3px 12px #102a2430;
   }
-  .translate:hover { background: #19745c; }
+  .translate:hover { background: light-dark(#19745c, #217860); }
   .translate svg { color: #b9ed93; }
   section {
     box-sizing: border-box;
     width: min(350px, 100vw - 20px);
     padding: 14px 18px 18px;
-    background: #fff;
-    border: 1px solid #d9e4de;
+    background: var(--panel);
+    border: 1px solid var(--border);
     border-radius: 15px;
     box-shadow: 0 10px 40px #112f2624, 0 2px 8px #112f260a;
   }
   header { display: flex; align-items: center; gap: 10px; margin: 0 -5px 9px 0; }
-  b { color: #105648; font: bold 18px Arial, sans-serif; letter-spacing: -.6px; }
-  span { font-size: 12px; color: #64756e; }
-  header button { margin-left: auto; width: 26px; height: 26px; color: #55675f; }
-  header button:hover { background: #edf5ef; }
+  b { color: var(--accent); font: bold 18px Arial, sans-serif; letter-spacing: -.6px; }
+  span { font-size: 12px; color: var(--muted); }
+  header button { margin-left: auto; width: 26px; height: 26px; color: var(--muted); }
+  header button:hover { background: light-dark(#edf5ef, #2c3d36); }
   section div {
     font-size: 16px;
     line-height: 1.75;
@@ -182,7 +188,7 @@
     white-space: pre-wrap;
     user-select: text;
   }
-  section :global(a) { color: #105648; }
+  section :global(a) { color: var(--accent); }
   .settings { text-decoration: underline; margin-top: 8px; }
   .notice {
     bottom: 24px;

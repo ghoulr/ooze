@@ -2,26 +2,26 @@ import { browser } from 'wxt/browser';
 import { prepareArticle, translateArticle } from './article';
 import { decodeBatch } from './batch';
 import { headings, readSource, renderTranslation } from './format';
+import type { Language } from './language';
 import { articleBlocks, articleCandidates } from './reader';
 import type { Translation } from './translate';
 
 function needsTranslation(node: HTMLElement) {
   if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-  const text = node.innerText.trim();
-  return /\p{L}/u.test(text) && !/^[\p{Script=Han}\p{P}\p{N}\s]+$/u.test(text);
+  return /\p{L}/u.test(node.innerText);
 }
 
-export async function requestTranslation(text: string | string[], context = ''): Promise<Translation> {
+export async function requestTranslation(text: string | string[], context = '', target?: Language): Promise<Translation> {
   try {
-    return await browser.runtime.sendMessage({ type: 'translate', text, context });
+    return await browser.runtime.sendMessage({ type: 'translate', text, context, target });
   } catch {
     return { error: '扩展连接已断开，请刷新网页后重试。' };
   }
 }
 
-function appendTranslation(node: HTMLElement, text: string, links: string[]) {
+function appendTranslation(node: HTMLElement, text: string, links: string[], target: Language) {
   const line = node.ownerDocument.createElement('span');
-  line.lang = 'zh-CN';
+  line.lang = target;
   line.dir = 'ltr';
   line.translate = false;
   line.style.cssText = `
@@ -83,7 +83,7 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
     return (group ?? groups[0])?.context ?? '';
   }
 
-  async function toggle() {
+  async function toggle(target: Language) {
     const article = getArticle();
     if (current) {
       clear();
@@ -107,8 +107,8 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
         return { index, node, source: readSource(node, texts[index]!) };
       });
       if (!items.length) return true;
-      const targets = items.map(item => item.source.text);
-      const result = await requestTranslation(targets.length === 1 ? targets[0]! : targets, context);
+      const passages = items.map(item => item.source.text);
+      const result = await requestTranslation(passages.length === 1 ? passages[0]! : passages, context, target);
       if (current !== lines || failed) return false;
       if ('error' in result) {
         failed = true;
@@ -124,7 +124,7 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
         const reply = replies[i];
         if (!reply) missing.push(index);
         else if (reply !== texts[index] && reply !== source.text) {
-          lines.push(appendTranslation(node, reply, source.links));
+          lines.push(appendTranslation(node, reply, source.links, target));
         }
       });
       // Retry missing or ambiguous IDs once, using the same worker and context.
@@ -135,6 +135,10 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
     }
 
     await translateArticle(article, visit);
+    if (current === lines && !lines.length) {
+      clear();
+      notify('正文无需翻译');
+    }
   }
   return { toggle, clear, selectionContext };
 }
