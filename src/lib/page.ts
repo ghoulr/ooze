@@ -1,4 +1,5 @@
 import { browser } from 'wxt/browser';
+import { translateArticle } from './article';
 import type { Translation } from './translate';
 
 const blocks = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, [role="paragraph"]';
@@ -26,9 +27,9 @@ function paragraphs() {
   return Array.from(root.querySelectorAll<HTMLElement>(blocks + ', div')).filter(isParagraph);
 }
 
-export async function requestTranslation(text: string): Promise<Translation> {
+export async function requestTranslation(text: string, context = ''): Promise<Translation> {
   try {
-    return await browser.runtime.sendMessage({ type: 'translate', text });
+    return await browser.runtime.sendMessage({ type: 'translate', text, context });
   } catch {
     return { error: '扩展连接已断开，请刷新网页后重试。' };
   }
@@ -51,10 +52,19 @@ function appendTranslation(node: HTMLElement, text: string) {
 
 export function createPageTranslator(notify: (message: string, error?: boolean) => void) {
   let current: HTMLElement[] | undefined;
+  const contexts = new Map<HTMLElement, string>();
 
   function clear() {
     current?.forEach((line) => line.remove());
     current = undefined;
+    contexts.clear();
+  }
+
+  function selectionContext(anchor: Node | null) {
+    for (const [node, context] of contexts) {
+      if (node.contains(anchor)) return context;
+    }
+    return '';
   }
 
   async function toggle() {
@@ -67,29 +77,28 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
     notify('正在翻译正文…');
     const lines: HTMLElement[] = [];
     current = lines;
-    const queue = nodes.values();
-    let stopped = false;
+    const texts = nodes.map((node) => node.innerText.trim());
+    let failed = false;
 
-    async function worker() {
-      while (!stopped && current === lines) {
-        const node = queue.next().value;
-        if (!node) return;
-        const text = node.innerText.trim();
-        if (!node.isConnected || !text) continue;
-        const result = await requestTranslation(text);
-        if (stopped || current !== lines) return;
-        if ('error' in result) {
-          stopped = true;
-          if (!lines.length) current = undefined;
-          return notify(result.error, true);
-        }
-        if (node.isConnected && node.innerText.trim() === text && result.text !== text) {
-          lines.push(appendTranslation(node, result.text));
-        }
+    await translateArticle(texts, async (index, context) => {
+      if (current !== lines) return false;
+      const node = nodes[index]!;
+      const text = texts[index]!;
+      if (!node.isConnected || node.innerText.trim() !== text) return true;
+      contexts.set(node, context);
+      const result = await requestTranslation(text, context);
+      if (current !== lines || failed) return false;
+      if ('error' in result) {
+        failed = true;
+        if (!lines.length) clear();
+        notify(result.error, true);
+        return false;
       }
-    }
-
-    await Promise.all(Array.from({ length: 3 }, worker));
+      if (node.isConnected && node.innerText.trim() === text && result.text !== text) {
+        lines.push(appendTranslation(node, result.text));
+      }
+      return true;
+    });
   }
-  return { toggle, clear };
+  return { toggle, clear, selectionContext };
 }

@@ -5,6 +5,7 @@
 
   let { host }: { host: HTMLElement } = $props();
   let selection = $state('');
+  let anchor: Node | null = null;
   let panel = $state<'button' | 'loading' | 'result' | 'error'>();
   let content = $state('');
   let notice = $state('');
@@ -42,6 +43,7 @@
     panel = undefined;
     notice = '';
     selection = '';
+    anchor = null;
   }
 
   function select(event: MouseEvent) {
@@ -51,6 +53,7 @@
     const target = range.anchorNode?.parentElement;
     if (target?.isContentEditable || target?.closest('input, textarea') ||
       document.activeElement?.matches('input, textarea')) return;
+    anchor = range.anchorNode;
     selection = range.toString().trim();
     if (!selection) return;
     const box = range.getRangeAt(0).getBoundingClientRect();
@@ -62,7 +65,7 @@
   async function translate() {
     const id = ++request;
     panel = 'loading';
-    const result = await requestTranslation(selection);
+    const result = await requestTranslation(selection, page.selectionContext(anchor));
     if (id !== request) return;
     if ('error' in result) {
       panel = 'error';

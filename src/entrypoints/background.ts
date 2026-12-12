@@ -1,13 +1,13 @@
 import { preferences } from '@/lib/settings';
 import { translate, type Translation } from '@/lib/translate';
 
-async function requestTranslation(text: string): Promise<Translation> {
+async function requestTranslation(text: string, context: string): Promise<Translation> {
   const settings = await preferences.getValue();
   if (!settings.model) {
     await browser.runtime.openOptionsPage();
     return { error: '请先配置翻译模型。' };
   }
-  return translate(settings, text);
+  return translate(settings, text, context);
 }
 
 export default defineBackground(() => {
@@ -29,7 +29,7 @@ export default defineBackground(() => {
     }
     if (message.type !== 'translate') return;
 
-    requestTranslation(message.text).then(respond, (error) => {
+    requestTranslation(message.text, message.context).then(respond, (error) => {
       console.error('Translation failed', error);
       respond({ error: '无法获取译文，请检查 API Base、网络和接口响应。' });
     });
