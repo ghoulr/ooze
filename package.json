@@ -1,0 +1,37 @@
+{
+  "name": "ooze",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Ooze browser extension for Ardia and Chrome.",
+  "type": "module",
+  "scripts": {
+    "dev": "wxt",
+    "dev:ardia": "WXT_MANUAL=1 wxt",
+    "dev:firefox": "wxt -b firefox",
+    "dev:edge": "wxt -b edge",
+    "build": "wxt build",
+    "build:firefox": "wxt build -b firefox",
+    "build:edge": "wxt build -b edge",
+    "zip": "wxt zip",
+    "zip:firefox": "wxt zip -b firefox",
+    "zip:edge": "wxt zip -b edge",
+    "lint": "oxlint --deny-warnings",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "test": "bun test",
+    "check": "bun run lint && bun run typecheck && bun test",
+    "postinstall": "wxt prepare"
+  },
+  "devDependencies": {
+    "@tsconfig/svelte": "^5.0.8",
+    "@types/bun": "^1.4.5",
+    "@wxt-dev/module-svelte": "^2.0.4",
+    "oxlint": "^1.97.0",
+    "svelte": "^5.53.7",
+    "svelte-check": "^4.4.4",
+    "tslib": "^2.8.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.1.5",
+    "web-ext": "^10.5.0",
+    "wxt": "^0.21.3"
+  }
+}
