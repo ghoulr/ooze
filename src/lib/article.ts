@@ -1,38 +1,41 @@
 const maxContextChars = 16_000;
+const maxBatchChars = 1_200;
+const maxBatchSize = 8;
 const concurrency = 3;
 
-function groupArticle(texts: string[]) {
-  const groups: string[][] = [];
+function groupBySize(indices: number[], texts: string[], limit: number, count = Infinity) {
+  const groups: number[][] = [];
   let size = 0;
-  for (const text of texts) {
-    if (!groups.length || size + text.length > maxContextChars) {
+  for (const index of indices) {
+    const length = texts[index]!.length;
+    if (!groups.length || size + length > limit || groups.at(-1)!.length >= count) {
       groups.push([]);
       size = 0;
     }
-    groups.at(-1)!.push(text);
-    size += text.length;
+    groups.at(-1)!.push(index);
+    size += length;
   }
   return groups;
 }
 
 export async function translateArticle(
   texts: string[],
-  visit: (index: number, context: string) => Promise<boolean>,
+  visit: (indices: number[], context: string) => Promise<boolean>,
 ) {
-  let next = 0;
-  for (const group of groupArticle(texts)) {
-    const end = next + group.length;
-    const context = group.length > 1 ? JSON.stringify(group) : '';
-
-    // Prime a substantial prefix only when the first translation is short.
-    if (group.length > concurrency && context.length >= 5_000 && group[0]!.length <= 160) {
-      if (!(await visit(next++, context))) return;
-    }
-
+  const indices = texts.map((_, i) => i);
+  for (const group of groupBySize(indices, texts, maxContextChars)) {
+    const context = group.length > 1 ? group.map(i => texts[i]).join('\n\n') : '';
+    // Start with one paragraph per worker, then batch the rest of the page.
+    const opening = group.filter(i => i < concurrency);
+    const batches = [
+      ...opening.map(i => [i]),
+      ...groupBySize(group.slice(opening.length), texts, maxBatchChars, maxBatchSize),
+    ];
+    let next = 0;
     let stopped = false;
     async function worker() {
-      while (!stopped && next < end) {
-        if (!(await visit(next++, context))) stopped = true;
+      while (!stopped && next < batches.length) {
+        if (!(await visit(batches[next++]!, context))) stopped = true;
       }
     }
     await Promise.all(Array.from({ length: concurrency }, worker));

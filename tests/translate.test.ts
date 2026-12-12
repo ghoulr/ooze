@@ -74,3 +74,45 @@ test('other compatible endpoints receive no thinking fields unless selected', ()
   expect(thinkingParams({ ...settings, thinking: 'off' })).toEqual({ reasoning_effort: 'none' });
   expect(thinkingParams({ ...settings, thinking: 'medium' })).toEqual({ reasoning_effort: 'medium' });
 });
+
+test('single and batched requests share a prefix and preserve paragraph-local formatting', async () => {
+  const messages: { content: string }[][] = [];
+  using server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    async fetch(request) {
+      const body = await request.json() as { messages: { content: string }[] };
+      messages.push(body.messages);
+      return Response.json({ choices: [{ message: { content: '译文' } }] });
+    },
+  });
+  const settings = { apiBase: server.url.href, apiKey: '', model: 'test-model' };
+  const context = 'Title\n\nFirst link\n\nSecond link';
+  const texts = ['<a1>First link</a1>', '<strong>Second <a1>link</a1></strong>'];
+  await translate(settings, 'Title', context);
+  await translate(settings, texts, context);
+  expect(messages[0]![0]).toEqual(messages[1]![0]);
+  for (const request of messages) expect(request[1]!.content.startsWith(`<context>\n${context}\n</context>\n`)).toBe(true);
+  expect(messages[0]!.map(m => m.content).join(' ')).not.toMatch(/JSON array|\[id, translation\]/i);
+  expect(messages[0]![1]!.content.endsWith('Target: Title')).toBe(true);
+  expect(messages[1]![1]!.content).toContain('JSON array');
+  expect(messages[1]![1]!.content.endsWith(`Batch: ${JSON.stringify([['p1', texts[0]], ['p2', texts[1]]])}`)).toBe(true);
+});
+
+test('single translations unwrap accidental batch replies without losing formatted links', async () => {
+  const first = '2026 年 8 月，我们发布了最新的<a1>风险报告</a1>。';
+  const second = '今天，我们发布了两项更新。<a1>1</a1>';
+  const replies = [JSON.stringify([['1', first]]), JSON.stringify([second]), '["你好"]'];
+  using server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch() {
+      return Response.json({ choices: [{ message: { content: replies.shift() } }] });
+    },
+  });
+  const settings = { apiBase: server.url.href, apiKey: '', model: 'test' };
+  const context = 'Risk report\n\nTwo updates';
+  expect(await translate(settings, 'Latest <a1>Risk Report</a1>', context)).toEqual({ text: first });
+  expect(await translate(settings, 'Two updates.<a1>1</a1>', context)).toEqual({ text: second });
+  expect(await translate(settings, '["Hello"]')).toEqual({ text: '["你好"]' });
+});

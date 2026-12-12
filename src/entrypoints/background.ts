@@ -1,7 +1,7 @@
 import { preferences } from '@/lib/settings';
 import { translate, type Translation } from '@/lib/translate';
 
-async function requestTranslation(text: string, context: string): Promise<Translation> {
+async function requestTranslation(text: string | string[], context: string): Promise<Translation> {
   const settings = await preferences.getValue();
   if (!settings.model) {
     await browser.runtime.openOptionsPage();

@@ -1,0 +1,79 @@
+import { expect, test } from 'bun:test';
+import { parseHTML } from 'linkedom';
+import { articleBlocks } from '../src/lib/reader';
+
+function page(content: string) {
+  return parseHTML(`<html><head><title>Field notes</title></head><body><main>${content}</main></body></html>`).document;
+}
+
+test('keeps the actual title and prose list while rejecting topic links inside the article', () => {
+  const doc = page(`<article>
+    <header><h1>Field notes</h1>
+      <dl><dt>Topics</dt><dd><ul>
+        <li><a href="/trees">Trees</a></li><li><a href="/sky">Sky</a></li>
+      </ul></dd></dl>
+    </header>
+    <p>We walked for a few miles along the coast before stopping to make notes.</p>
+    <ul><li>Read the <a href="/guide">field guide</a>.</li><li>Look up.</li></ul>
+    <blockquote>Follow the light.</blockquote>
+  </article>`);
+  const original = doc.body.innerHTML;
+  const blocks = articleBlocks(doc);
+  expect(blocks.map(node => node.textContent)).toEqual([
+    'Field notes', 'We walked for a few miles along the coast before stopping to make notes.',
+    'Read the field guide.', 'Look up.', 'Follow the light.',
+  ]);
+  expect(blocks[1]).toBe(doc.querySelector('p')!);
+  expect(doc.body.innerHTML).toBe(original);
+});
+
+test('maps repeated text to its own source node and skips surrounding UI', () => {
+  const doc = page(`
+    <div role="complementary"><p>The sea is calm today.</p></div>
+    <article><h1>Field notes</h1><div>The sea is calm today.</div><div>The sea is calm today.</div></article>
+    <nav><p>More stories</p></nav>`);
+  expect(articleBlocks(doc)).toEqual([...doc.querySelectorAll<HTMLElement>('article > *')]);
+});
+
+test('a link directory does not become an article when there is no prose', () => {
+  const doc = page(`<h1>Directory</h1><ul>
+    <li><a href="/a">Announcements</a></li><li><a href="/b">Research</a></li>
+  </ul>`);
+  expect(articleBlocks(doc)).toHaveLength(0);
+});
+
+test('recovers an introduction separated from the body without adding the byline', () => {
+  const doc = page(`
+    <div class="header">
+      <h1>Field notes</h1>
+      <section><p>What can we learn from the path of a river?</p></section>
+      <p itemprop="author">River Club</p>
+    </div>
+    <article>
+      <h2>The estuary</h2>
+      <p>Near the coast, the river slows down and the channels start to widen.</p>
+      <p>The cliffs gradually give way to low banks and sandy beaches.</p>
+    </article>`);
+  expect(articleBlocks(doc).map(node => node.textContent)).toEqual([
+    'Field notes', 'What can we learn from the path of a river?', 'The estuary',
+    'Near the coast, the river slows down and the channels start to widen.',
+    'The cliffs gradually give way to low banks and sandy beaches.',
+  ]);
+});
+
+test('adds referenced footnotes once, excluding generic superscripts and bibliography entries', () => {
+  const doc = page(`<article><h1>Field notes</h1>
+    <p>We came back later in the day.<sup><a role="doc-noteref" href="#note">1</a></sup></p>
+    <p>There was mist over the water.<a role="doc-noteref" href="#note">1</a>
+      <sup><a href="#citation">2</a></sup><a data-footnote-ref href="#other">3</a></p>
+    <ol class="references"><li id="citation">The field guide, 1998.</li></ol>
+    <ul><li><cite>Further reading</cite></li></ul>
+    <footer><p id="note">The tides were high.</p><ol><li id="other"><p>Near the pier.</p></li></ol>
+      <p>Site information.</p></footer>
+  </article>`);
+  const blocks = articleBlocks(doc);
+  expect(blocks.map(n => n.textContent)).toEqual([
+    'Field notes', 'We came back later in the day.1', 'There was mist over the water.1\n      23',
+    'The tides were high.', 'Near the pier.',
+  ]);
+});

@@ -1,34 +1,17 @@
 import { browser } from 'wxt/browser';
 import { translateArticle } from './article';
+import { decodeBatch } from './batch';
 import { headings, readSource, renderTranslation } from './format';
+import { articleBlocks } from './reader';
 import type { Translation } from './translate';
 
-const blocks = `p, ${headings}, li, blockquote, figcaption, [role="paragraph"]`;
-const ignored = [
-  'nav', 'aside', 'footer', 'pre', 'code', 'form', 'button', 'dialog', '[hidden]',
-  '[role="navigation"]', '[aria-hidden="true"]', '[translate="no"]', '.notranslate',
-].join(',');
-
-function isParagraph(node: HTMLElement) {
-  if (node.isContentEditable || node.closest(ignored) || node.querySelector(blocks)) return false;
-  if (node.matches('div:not([role="paragraph"])')) {
-    if (node.parentElement?.closest(blocks)) return false;
-    if (node.querySelector('div, section, article, ul, ol, table, pre, form, nav, button')) return false;
-    if (!Array.from(node.childNodes).some((child) => child.nodeType === Node.TEXT_NODE && child.textContent?.trim())) return false;
-  }
+function needsTranslation(node: HTMLElement) {
   if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
   const text = node.innerText.trim();
   return /\p{L}/u.test(text) && !/^[\p{Script=Han}\p{P}\p{N}\s]+$/u.test(text);
 }
 
-function paragraphs() {
-  const main = document.querySelector('main, [role="main"]') ?? document.body;
-  const articles = main.querySelectorAll('article');
-  const root = articles.length === 1 ? articles[0]! : main;
-  return Array.from(root.querySelectorAll<HTMLElement>(blocks + ', div')).filter(isParagraph);
-}
-
-export async function requestTranslation(text: string, context = ''): Promise<Translation> {
+export async function requestTranslation(text: string | string[], context = ''): Promise<Translation> {
   try {
     return await browser.runtime.sendMessage({ type: 'translate', text, context });
   } catch {
@@ -80,7 +63,7 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
       clear();
       return notify('已恢复原文');
     }
-    const nodes = paragraphs();
+    const nodes = articleBlocks(document).filter(needsTranslation);
     if (!nodes.length) return notify('没有找到需要翻译的正文');
     notify('正在翻译正文…');
     const lines: HTMLElement[] = [];
@@ -88,14 +71,21 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
     const texts = nodes.map((node) => node.innerText.trim());
     let failed = false;
 
-    await translateArticle(texts, async (index, context) => {
-      if (current !== lines) return false;
+    function unchanged(index: number) {
       const node = nodes[index]!;
-      const text = texts[index]!;
-      if (!node.isConnected || node.innerText.trim() !== text) return true;
-      contexts.set(node, context);
-      const source = readSource(node, text);
-      const result = await requestTranslation(source.text, context);
+      return node.isConnected && node.innerText.trim() === texts[index];
+    }
+
+    async function visit(indices: number[], context: string): Promise<boolean> {
+      if (current !== lines || failed) return false;
+      const items = indices.filter(unchanged).map(index => {
+        const node = nodes[index]!;
+        contexts.set(node, context);
+        return { index, node, source: readSource(node, texts[index]!) };
+      });
+      if (!items.length) return true;
+      const targets = items.map(item => item.source.text);
+      const result = await requestTranslation(targets.length === 1 ? targets[0]! : targets, context);
       if (current !== lines || failed) return false;
       if ('error' in result) {
         failed = true;
@@ -103,11 +93,25 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
         notify(result.error, true);
         return false;
       }
-      if (node.isConnected && node.innerText.trim() === text && result.text !== text && result.text !== source.text) {
-        lines.push(appendTranslation(node, result.text, source.links));
+
+      const replies = items.length === 1 ? [result.text] : decodeBatch(result.text, items.length);
+      const missing: number[] = [];
+      items.forEach(({ index, node, source }, i) => {
+        if (!unchanged(index)) return;
+        const reply = replies[i];
+        if (!reply) missing.push(index);
+        else if (reply !== texts[index] && reply !== source.text) {
+          lines.push(appendTranslation(node, reply, source.links));
+        }
+      });
+      // Retry missing or ambiguous IDs once, using the same worker and context.
+      for (const index of missing) {
+        if (!(await visit([index], context))) return false;
       }
       return true;
-    });
+    }
+
+    await translateArticle(texts, visit);
   }
   return { toggle, clear, selectionContext };
 }
