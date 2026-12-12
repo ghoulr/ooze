@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { browser } from 'wxt/browser';
+  import { readSource, renderTranslation, type Source } from './format';
   import { createPageTranslator, requestTranslation } from './page';
 
   let { host }: { host: HTMLElement } = $props();
-  let selection = $state('');
+  let selection: Source = { text: '', links: [] };
   let anchor: Node | null = null;
   let panel = $state<'button' | 'loading' | 'result' | 'error'>();
   let content = $state('');
@@ -42,7 +43,7 @@
     request++;
     panel = undefined;
     notice = '';
-    selection = '';
+    selection = { text: '', links: [] };
     anchor = null;
   }
 
@@ -53,10 +54,13 @@
     const target = range.anchorNode?.parentElement;
     if (target?.isContentEditable || target?.closest('input, textarea') ||
       document.activeElement?.matches('input, textarea')) return;
+    const text = range.toString().trim();
+    if (!text) return;
     anchor = range.anchorNode;
-    selection = range.toString().trim();
-    if (!selection) return;
-    const box = range.getRangeAt(0).getBoundingClientRect();
+    const selected = range.getRangeAt(0);
+    const root = selected.commonAncestorContainer;
+    selection = readSource(root instanceof Element ? root : root.parentElement!, text, selected);
+    const box = selected.getBoundingClientRect();
     x = event.clientX;
     y = Math.min(box.bottom, event.clientY + 22);
     panel = 'button';
@@ -65,7 +69,7 @@
   async function translate() {
     const id = ++request;
     panel = 'loading';
-    const result = await requestTranslation(selection, page.selectionContext(anchor));
+    const result = await requestTranslation(selection.text, page.selectionContext(anchor));
     if (id !== request) return;
     if ('error' in result) {
       panel = 'error';
@@ -110,7 +114,11 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
           </button>
         </header>
-        <div role="status">{panel === 'loading' ? '正在翻译…' : content}</div>
+        {#if panel === 'result'}
+          <div role="status" {@attach (node) => renderTranslation(node, content, selection.links)}></div>
+        {:else}
+          <div role="status">{panel === 'loading' ? '正在翻译…' : content}</div>
+        {/if}
         {#if panel === 'error'}<button class="settings" onclick={settings}>打开设置</button>{/if}
       </section>
     {/if}
@@ -174,6 +182,7 @@
     white-space: pre-wrap;
     user-select: text;
   }
+  section :global(a) { color: #105648; }
   .settings { text-decoration: underline; margin-top: 8px; }
   .notice {
     bottom: 24px;

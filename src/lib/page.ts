@@ -1,8 +1,9 @@
 import { browser } from 'wxt/browser';
 import { translateArticle } from './article';
+import { headings, readSource, renderTranslation } from './format';
 import type { Translation } from './translate';
 
-const blocks = 'p, h1, h2, h3, h4, h5, h6, li, blockquote, figcaption, [role="paragraph"]';
+const blocks = `p, ${headings}, li, blockquote, figcaption, [role="paragraph"]`;
 const ignored = [
   'nav', 'aside', 'footer', 'pre', 'code', 'form', 'button', 'dialog', '[hidden]',
   '[role="navigation"]', '[aria-hidden="true"]', '[translate="no"]', '.notranslate',
@@ -35,18 +36,25 @@ export async function requestTranslation(text: string, context = ''): Promise<Tr
   }
 }
 
-function appendTranslation(node: HTMLElement, text: string) {
+function appendTranslation(node: HTMLElement, text: string, links: string[]) {
   const line = document.createElement('span');
   line.lang = 'zh-CN';
   line.dir = 'ltr';
   line.translate = false;
   line.style.cssText = `
-    display:block; margin-top:.45em; padding-left:.8em; border-left:2px solid #58b398;
-    font-size:min(1em, 19px); font-weight:400; font-style:normal; text-align:start;
-    line-height:1.75; white-space:pre-line; letter-spacing:normal; text-transform:none;
+    display:block; margin:.35em 0 0; padding:0; text-align:inherit;
+    font-size:min(1em, 19px); font-weight:400; font-style:normal;
+    line-height:1.7; white-space:pre-line; letter-spacing:normal; text-transform:none;
+    text-wrap:pretty; text-autospace:normal; color:color-mix(in srgb, currentColor 85%, transparent);
   `;
-  line.textContent = text;
+  if (node.matches(headings)) {
+    line.style.fontSize = 'clamp(min(1em, 18px), .72em, 36px)';
+    line.style.fontWeight = 'inherit';
+    line.style.lineHeight = '1.35';
+    line.style.textWrap = 'balance';
+  }
   node.append(line);
+  renderTranslation(line, text, links);
   return line;
 }
 
@@ -86,7 +94,8 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
       const text = texts[index]!;
       if (!node.isConnected || node.innerText.trim() !== text) return true;
       contexts.set(node, context);
-      const result = await requestTranslation(text, context);
+      const source = readSource(node, text);
+      const result = await requestTranslation(source.text, context);
       if (current !== lines || failed) return false;
       if ('error' in result) {
         failed = true;
@@ -94,8 +103,8 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
         notify(result.error, true);
         return false;
       }
-      if (node.isConnected && node.innerText.trim() === text && result.text !== text) {
-        lines.push(appendTranslation(node, result.text));
+      if (node.isConnected && node.innerText.trim() === text && result.text !== text && result.text !== source.text) {
+        lines.push(appendTranslation(node, result.text, source.links));
       }
       return true;
     });
