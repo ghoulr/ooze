@@ -12,10 +12,7 @@ bun install
 bun run build
 ```
 
-Ardia 和 Chrome 共用 `.output/chrome-mv3`。在下面的入口选择该目录，固定工具栏图标，然后刷新已打开的网页。
-
-- **Ardia** 打开 Settings → Extensions → Load Unpacked。
-- **Chrome** 打开 `chrome://extensions`，开启开发者模式，选择「加载已解压的扩展程序」。
+在 Ardia 或 Chrome 地址栏打开 `chrome://extensions/`，开启开发者模式，点击「加载已解压的扩展程序」，选择 `.output/chrome-mv3`。固定工具栏图标后刷新已打开的网页。
 
 修改代码后重新构建，在浏览器中重新加载扩展并刷新网页。
 
@@ -27,7 +24,12 @@ Ardia 和 Chrome 共用 `.output/chrome-mv3`。在下面的入口选择该目录
 | --- | --- |
 | API Base | 例如 `https://api.openai.com/v1` 或 `http://localhost:11434/v1`。也可以填写完整的 `/chat/completions` 地址 |
 | API Key | 使用 Bearer 认证。本地接口无需认证时可留空 |
-| 模型名称 | 填写服务端提供的模型 ID，例如 `gpt-4o-mini` |
+| 模型名称 | 点击「同步模型」从列表选择支持文本对话的模型，也可以手动输入模型 ID |
+| 思考强度 | 日常翻译建议关闭思考。选择「接口默认」时不传思考参数 |
+
+已有配置时，打开设置页会自动请求 `GET /models`。同步不会替换当前模型。列表可能包含图片、音频等不支持对话的模型。
+
+思考档位由扩展按接口和模型提供，模型列表通常不包含这项信息。百炼 DeepSeek V4 默认关闭思考，其他配置默认沿用接口设置。百炼使用 `enable_thinking` 控制开关，其他 OpenAI 兼容接口用 `reasoning_effort: "none"` 请求关闭。若模型不支持所选参数，改用「接口默认」。
 
 配置保存在当前浏览器的扩展本地存储中，密钥未加密。点击翻译后，扩展后台会将正文段落或选中文字发送给指定的接口。划选文字本身不会发起请求。
 

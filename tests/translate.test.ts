@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
-import { completionUrl, translate } from '../src/lib/translate';
+import { apiUrl, listModels } from '../src/lib/api';
+import { thinkingParams } from '../src/lib/thinking';
+import { translate } from '../src/lib/translate';
 
 test('preserves custom API paths and query parameters without duplicating the endpoint', () => {
   const expected = 'https://example.org/proxy/v1/chat/completions?version=1';
-  expect(completionUrl('https://example.org/proxy/v1/?version=1')).toBe(expected);
-  expect(completionUrl(expected)).toBe(expected);
+  expect(apiUrl('https://example.org/proxy/v1/?version=1', 'chat/completions')).toBe(expected);
+  expect(apiUrl(expected, 'chat/completions')).toBe(expected);
 });
 
 test('sends the selection as user content and returns only the translated text', async () => {
@@ -39,4 +41,36 @@ test('a keyless API returning an empty completion reports a failure', async () =
   });
   const result = await translate({ apiBase: server.url.href, apiKey: '', model: 'local' }, 'Hello');
   expect(result).toEqual({ error: expect.stringContaining('没有返回译文') });
+});
+
+test('discovers models through the configured proxy and skips duplicate or unusable IDs', async () => {
+  using server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch(request) {
+      if (request.headers.get('authorization') !== 'Bearer test') return new Response(null, { status: 401 });
+      if (request.url !== server.url.href + 'proxy/v1/models?version=1') return new Response(null, { status: 404 });
+      return Response.json({ data: [{ id: 'b' }, {}, { id: 'a' }, { id: 'a' }, { id: ' ' }] });
+    },
+  });
+  const apiBase = server.url.href + 'proxy/v1/chat/completions/?version=1';
+  expect(await listModels({ apiBase, apiKey: 'test' })).toEqual(['a', 'b']);
+});
+
+test('Bailian DeepSeek V4 defaults to direct translation and can opt into reasoning', () => {
+  const settings = {
+    apiBase: 'https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1',
+    apiKey: '',
+    model: 'deepseek-v4.1-flash-1017',
+  };
+  expect(thinkingParams(settings)).toEqual({ enable_thinking: false });
+  expect(thinkingParams({ ...settings, thinking: 'low' })).toEqual({ enable_thinking: true, reasoning_effort: 'low' });
+  expect(thinkingParams({ ...settings, thinking: 'default' })).toEqual({});
+});
+
+test('other compatible endpoints receive no thinking fields unless selected', () => {
+  const settings = { apiBase: 'http://localhost:11434/v1', apiKey: '', model: 'local' };
+  expect(thinkingParams(settings)).toEqual({});
+  expect(thinkingParams({ ...settings, thinking: 'off' })).toEqual({ reasoning_effort: 'none' });
+  expect(thinkingParams({ ...settings, thinking: 'medium' })).toEqual({ reasoning_effort: 'medium' });
 });
