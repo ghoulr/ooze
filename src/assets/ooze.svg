@@ -1,8 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <rect width="64" height="64" rx="17" fill="#105648"/>
-  <g fill="none" stroke-width="6" transform="rotate(-24 32 32)">
-    <circle cx="23" cy="32" r="12.5" stroke="#f7fff5"/>
-    <circle cx="41" cy="32" r="12.5" stroke="#b9ed93"/>
-    <path d="M23 19.5A12.5 12.5 0 0 1 35.5 32" stroke="#f7fff5"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="tile" x2=".35" y2="1">
+      <stop stop-color="#105549"/>
+      <stop offset="1" stop-color="#061523"/>
+    </linearGradient>
+    <radialGradient id="gel" cx=".41" cy=".03" r="1">
+      <stop stop-color="#f9ff61"/>
+      <stop offset=".44" stop-color="#99ff26"/>
+      <stop offset=".76" stop-color="#1bf192"/>
+      <stop offset="1" stop-color="#00aab9"/>
+    </radialGradient>
+    <linearGradient id="white" x2=".2" y2="1">
+      <stop offset=".55" stop-color="white"/>
+      <stop offset="1" stop-color="#d6ffea"/>
+    </linearGradient>
+    <linearGradient id="eye" x2=".2" y2="1">
+      <stop stop-color="#03111c"/>
+      <stop offset=".65" stop-color="#08232f"/>
+      <stop offset="1" stop-color="#0a496c"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" rx="34" fill="url(#tile)"/>
+  <path fill="url(#gel)" d="M14 79C16 48 36 24 63 24C92 24 115 48 115 75C115 91 104 101 91 101C81 101 80 96 74 96C63 96 64 110 49 110C40 110 39 103 30 106L20 110C14 112 10 109 11 103C13 94 13 91 14 79Z"/>
+  <path fill="#33ffb2" opacity=".55" d="M14 101Q15 108 22 105L30 102C39 99 42 105 50 105C61 105 62 92 74 92C82 92 83 97 92 97Q109 97 113 79C111 92 102 100 91 100C81 100 80 95 74 95C63 95 64 109 49 109C40 109 39 102 30 105L21 109Q11 112 14 101Z"/>
+  <path fill="#fcffdb" d="M31 49C34 43 42 36 49 34C54 33 56 37 51 40C41 46 39 51 34 52Q29 53 31 49Z"/>
+  <circle cx="28" cy="58" r="2.4" fill="#fcffdb"/>
+  <g transform="rotate(-11 70 69)">
+    <g fill="url(#white)">
+      <ellipse cx="50" cy="69" rx="20.5" ry="23"/>
+      <ellipse cx="90" cy="69" rx="20.5" ry="23"/>
+    </g>
+    <g fill="url(#eye)">
+      <ellipse cx="54" cy="66" rx="13" ry="16"/>
+      <ellipse cx="94" cy="66" rx="13" ry="16"/>
+    </g>
+    <g fill="white">
+      <circle cx="57" cy="62" r="3.5"/>
+      <path d="M97 56Q98 61 103 62Q98 63 97 68Q96 63 91 62Q96 61 97 56Z"/>
+    </g>
   </g>
+  <path fill="#ffe45b" d="M103 10Q104 7 105 10Q107 20 117 22Q120 23 117 24Q107 26 105 36Q104 39 103 36Q101 26 91 24Q88 23 91 22Q101 20 103 10Z"/>
 </svg>
