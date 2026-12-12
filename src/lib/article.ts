@@ -18,13 +18,20 @@ function groupBySize(indices: number[], texts: string[], limit: number, count = 
   return groups;
 }
 
+export function prepareArticle(texts: string[]) {
+  const indices = texts.map((_, i) => i);
+  const groups = groupBySize(indices, texts, maxContextChars).map(indices => ({
+    indices,
+    context: indices.map(i => texts[i]).join('\n\n'),
+  }));
+  return { texts, groups };
+}
+
 export async function translateArticle(
-  texts: string[],
+  { texts, groups }: ReturnType<typeof prepareArticle>,
   visit: (indices: number[], context: string) => Promise<boolean>,
 ) {
-  const indices = texts.map((_, i) => i);
-  for (const group of groupBySize(indices, texts, maxContextChars)) {
-    const context = group.length > 1 ? group.map(i => texts[i]).join('\n\n') : '';
+  for (const { indices: group, context } of groups) {
     // Start with one paragraph per worker, then batch the rest of the page.
     const opening = group.filter(i => i < concurrency);
     const batches = [

@@ -1,8 +1,8 @@
 import { browser } from 'wxt/browser';
-import { translateArticle } from './article';
+import { prepareArticle, translateArticle } from './article';
 import { decodeBatch } from './batch';
 import { headings, readSource, renderTranslation } from './format';
-import { articleBlocks } from './reader';
+import { articleBlocks, articleCandidates } from './reader';
 import type { Translation } from './translate';
 
 function needsTranslation(node: HTMLElement) {
@@ -20,7 +20,7 @@ export async function requestTranslation(text: string | string[], context = ''):
 }
 
 function appendTranslation(node: HTMLElement, text: string, links: string[]) {
-  const line = document.createElement('span');
+  const line = node.ownerDocument.createElement('span');
   line.lang = 'zh-CN';
   line.dir = 'ltr';
   line.translate = false;
@@ -41,46 +41,69 @@ function appendTranslation(node: HTMLElement, text: string, links: string[]) {
   return line;
 }
 
-export function createPageTranslator(notify: (message: string, error?: boolean) => void) {
+function readArticle(doc: Document, url: string, candidates: HTMLElement[]) {
+  const nodes = articleBlocks(doc, candidates).filter(needsTranslation);
+  const article = prepareArticle(nodes.map(node => node.innerText.trim()));
+  return { url, count: candidates.length, nodes, ...article };
+}
+
+function matchesSource(node: HTMLElement, text: string) {
+  return node.isConnected && node.innerText.trim() === text;
+}
+
+export function createPageTranslator(doc: Document, notify: (message: string, error?: boolean) => void) {
   let current: HTMLElement[] | undefined;
-  const contexts = new Map<HTMLElement, string>();
+  let snapshot: ReturnType<typeof readArticle> | undefined;
 
   function clear() {
     current?.forEach((line) => line.remove());
     current = undefined;
-    contexts.clear();
+  }
+
+  function getArticle() {
+    const url = doc.URL.split('#')[0]!;
+    if (snapshot && (snapshot.url !== url || !snapshot.nodes.some(node => node.isConnected))) {
+      clear();
+      snapshot = undefined;
+    }
+    // Never extract the translated DOM as source material.
+    const cached = snapshot;
+    if (cached && current) return cached;
+    const candidates = articleCandidates(doc);
+    if (cached && cached.count === candidates.length &&
+      cached.nodes.every((node, i) => matchesSource(node, cached.texts[i]!))) return cached;
+
+    snapshot = readArticle(doc, url, candidates);
+    return snapshot;
   }
 
   function selectionContext(anchor: Node | null) {
-    for (const [node, context] of contexts) {
-      if (node.contains(anchor)) return context;
-    }
-    return '';
+    const { nodes, groups } = getArticle();
+    const group = groups.find(({ indices }) => indices.some(i => nodes[i]!.contains(anchor)));
+    return (group ?? groups[0])?.context ?? '';
   }
 
   async function toggle() {
+    const article = getArticle();
     if (current) {
       clear();
       return notify('已恢复原文');
     }
-    const nodes = articleBlocks(document).filter(needsTranslation);
+    const { nodes, texts } = article;
     if (!nodes.length) return notify('没有找到需要翻译的正文');
     notify('正在翻译正文…');
     const lines: HTMLElement[] = [];
     current = lines;
-    const texts = nodes.map((node) => node.innerText.trim());
     let failed = false;
 
     function unchanged(index: number) {
-      const node = nodes[index]!;
-      return node.isConnected && node.innerText.trim() === texts[index];
+      return matchesSource(nodes[index]!, texts[index]!);
     }
 
     async function visit(indices: number[], context: string): Promise<boolean> {
       if (current !== lines || failed) return false;
       const items = indices.filter(unchanged).map(index => {
         const node = nodes[index]!;
-        contexts.set(node, context);
         return { index, node, source: readSource(node, texts[index]!) };
       });
       if (!items.length) return true;
@@ -111,7 +134,7 @@ export function createPageTranslator(notify: (message: string, error?: boolean) 
       return true;
     }
 
-    await translateArticle(texts, visit);
+    await translateArticle(article, visit);
   }
   return { toggle, clear, selectionContext };
 }

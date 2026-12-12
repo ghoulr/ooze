@@ -20,7 +20,7 @@
   let timer: ReturnType<typeof setTimeout>;
   let request = 0;
 
-  const page = createPageTranslator((message, error = false) => {
+  const page = createPageTranslator(document, (message, error = false) => {
     clearTimeout(timer);
     notice = message;
     failed = error;

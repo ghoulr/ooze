@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { translateArticle } from '../src/lib/article';
+import { prepareArticle, translateArticle } from '../src/lib/article';
 
 const article = ['Title', ...Array.from({ length: 7 }, (_, i) => `Paragraph ${i} `.repeat(80))];
 
@@ -8,7 +8,7 @@ test('starts three single requests and fills the first free slot with a batch', 
   const calls: number[][] = [];
   const contexts = new Set<string>();
   const gates = texts.map(() => Promise.withResolvers<boolean>());
-  const done = translateArticle(texts, (indices, context) => {
+  const done = translateArticle(prepareArticle(texts), (indices, context) => {
     calls.push(indices);
     contexts.add(context);
     return gates[indices[0]!]!.promise;
@@ -26,7 +26,7 @@ test('starts three single requests and fills the first free slot with a batch', 
 
 test('cancelling the opening requests prevents later batches and context groups', async () => {
   const calls: number[][] = [];
-  await translateArticle([...article, 'y'.repeat(16_000)], async indices => {
+  await translateArticle(prepareArticle([...article, 'y'.repeat(16_000)]), async indices => {
     calls.push(indices);
     return false;
   });
@@ -36,7 +36,7 @@ test('cancelling the opening requests prevents later batches and context groups'
 test('long documents split between paragraphs without changing target indices', async () => {
   const texts = ['a', 'b', 'c', 'd'].map((letter) => letter.repeat(7000));
   const contextByIndex: string[] = [];
-  await translateArticle(texts, async (indices, context) => {
+  await translateArticle(prepareArticle(texts), async (indices, context) => {
     for (const i of indices) contextByIndex[i] = context;
     return true;
   });
@@ -48,7 +48,7 @@ test('long documents split between paragraphs without changing target indices', 
 test('a long opening paragraph does not block independent workers', async () => {
   const first = Promise.withResolvers<boolean>();
   const calls: number[] = [];
-  const done = translateArticle(article.slice(1), async (indices) => {
+  const done = translateArticle(prepareArticle(article.slice(1)), async (indices) => {
     calls.push(...indices);
     return first.promise;
   });
@@ -61,7 +61,7 @@ test('a long opening paragraph does not block independent workers', async () => 
 test('packs adjacent short paragraphs, respecting both limits and keeping long ones intact', async () => {
   const texts = [...Array<string>(12).fill('A short note.'), 'x'.repeat(1300), 'a'.repeat(600), 'b'.repeat(600), 'end'];
   const requests: number[][] = [];
-  await translateArticle(texts, async (indices, context) => {
+  await translateArticle(prepareArticle(texts), async (indices, context) => {
     expect(context).toBe(texts.join('\n\n'));
     requests.push(indices);
     return true;
@@ -71,7 +71,8 @@ test('packs adjacent short paragraphs, respecting both limits and keeping long o
 
 test('later context groups start with batched work', async () => {
   const requests: number[][] = [];
-  await translateArticle(['Title', 'Intro', 'a'.repeat(15_990), 'First note', 'Second note'], async indices => {
+  const texts = ['Title', 'Intro', 'a'.repeat(15_990), 'First note', 'Second note'];
+  await translateArticle(prepareArticle(texts), async indices => {
     requests.push(indices);
     return true;
   });

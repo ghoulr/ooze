@@ -75,8 +75,11 @@ function includeFootnotes(body: HTMLElement[]) {
   return [...result];
 }
 
-export function articleBlocks(doc: Document) {
-  const nodes = Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates));
+export function articleCandidates(doc: Document) {
+  return Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates));
+}
+
+export function articleBlocks(doc: Document, nodes = articleCandidates(doc)) {
   const selected = extract(doc, nodes);
   const first = nodes.findIndex((node, i) => selected.has(i) && !node.matches(headings));
   if (first < 0) return [];
