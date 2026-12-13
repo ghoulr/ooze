@@ -24,19 +24,19 @@ jobs:
           bun-version: 1.4.4
 
       - name: Set version from tag
-        run: |
-          version="${GITHUB_REF_NAME#v}"
-          bun pm pkg set "version=$version"
-          echo "RELEASE_ZIP=Ooze-$version-Ardia-Chrome.zip" >> "$GITHUB_ENV"
+        run: bun pm pkg set "version=${GITHUB_REF_NAME#v}"
       - run: bun install --frozen-lockfile
       - run: bun check
-      - name: Package for Ardia and Chrome
-        run: |
-          bun run zip
-          mv .output/ooze-*-chrome.zip "$RELEASE_ZIP"
-          zip -j "$RELEASE_ZIP" LICENSE README.md
+      - run: bun run zip
+      - run: bun run zip:firefox
+      - run: bun run web-ext lint --source-dir .output/firefox-mv2
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" "$RELEASE_ZIP" --verify-tag --generate-notes
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release create "$GITHUB_REF_NAME" \
+            ".output/Ooze-$version-Chromium.zip" ".output/Ooze-$version-Firefox.zip" \
+            --verify-tag --generate-notes \
+            --notes 'Chrome、Edge、Brave、Ardia 等浏览器请下载 Chromium 包。Firefox 包未经签名，仅支持临时加载。'

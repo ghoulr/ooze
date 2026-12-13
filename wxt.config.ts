@@ -1,4 +1,8 @@
+import { copyFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { defineConfig } from 'wxt';
+
+const platforms: Record<string, string> = { chrome: 'Chromium', firefox: 'Firefox' };
 
 export default defineConfig({
   srcDir: 'src',
@@ -16,5 +20,15 @@ export default defineConfig({
       },
     } : undefined,
   }),
+  zip: { zipSources: false },
+  hooks: {
+    async 'zip:start'({ config }) {
+      const platform = platforms[config.browser] ?? config.browser;
+      config.zip.artifactTemplate = `Ooze-{{version}}-${platform}{{modeSuffix}}.zip`;
+      for (const file of ['LICENSE', 'README.md']) {
+        await copyFile(join(config.root, file), join(config.outDir, file));
+      }
+    },
+  },
   webExt: { disabled: process.env.WXT_MANUAL === '1' },
 });

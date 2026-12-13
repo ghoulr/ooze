@@ -1,6 +1,6 @@
 # Ooze
 
-给 Ardia 和 Chrome 用的双语阅读扩展，基于 WXT、Svelte 和 TypeScript。模型自动识别原文语言，译文默认跟随浏览器界面语言。
+Ooze 是一款面向桌面浏览器的双语阅读扩展，基于 WXT、Svelte 和 TypeScript。模型自动识别原文语言，译文默认跟随浏览器界面语言。
 
 - **网页翻译**　点击工具栏的 Ooze 图标，译文逐段出现在原文下方。再次点击可停止后续请求并恢复原文。
 - **划词翻译**　用鼠标选中文字，点击选区旁的「翻译」。点击浮窗外部或按 Esc 关闭。
@@ -9,34 +9,52 @@
 
 ## 下载与安装
 
-Ardia 和 Chrome 共用一个安装包。使用发布版无需安装 Node.js 或 Bun。
+在 [GitHub Releases](https://github.com/ghoulr/ooze/releases) 的 **Assets** 中选择对应的 ZIP，解压到固定的专用文件夹。使用发布包无需安装 Node.js 或 Bun。GitHub 自动生成的 `Source code` 压缩包只包含源码。
 
-1. 打开 [GitHub Releases](https://github.com/ghoulr/ooze/releases)，在最新版的 **Assets** 下下载 `Ooze-<版本号>-Ardia-Chrome.zip`。跳过 GitHub 自动生成的 `Source code` 压缩包。如果还没有发布版，可以[从源码构建](#从源码构建)。
-2. 将 ZIP 解压到固定的专用文件夹，例如用户主目录下的 `Ooze`。浏览器会直接从这里读取扩展，安装后请勿移动或删除该文件夹。
-3. 在 Ardia 打开「设置 → 扩展程序」，或在 Chrome 地址栏输入 `chrome://extensions/`。开启「开发者模式」，点击「加载已解压的扩展程序」（Load unpacked）。
-4. 选择**直接包含 `manifest.json` 的文件夹**。确认扩展列表中出现 Ooze 且已启用，再从扩展菜单将它固定到工具栏。
-5. 刷新已打开的普通网页。首次点击 Ooze 图标会打开设置页。按[配置](#配置)填写 API Base、API Key 和模型名称，点击「保存设置」。
-6. 回到网页选中一段文字，确认选区旁出现「翻译」按钮。点击后应显示译文。浏览器内部页面不支持翻译。
+| 浏览器 | 下载文件 | 安装方式 |
+| --- | --- | --- |
+| Chrome、Edge、Brave、Ardia 等支持加载本地扩展的 Chromium 浏览器 | `Ooze-<版本号>-Chromium.zip` | [加载已解压的扩展](#chromium) |
+| Firefox 桌面版 | `Ooze-<版本号>-Firefox.zip` | [临时加载](#firefox)，重启浏览器后需重新加载 |
+| Safari | 暂未提供 | 暂不支持 |
+
+GitHub 上的 v0.1.1 只提供 Chromium 包，文件名为 `Ooze-0.1.1-Ardia-Chrome.zip`。如果暂时找不到 Firefox 包，可以[从源码构建](#从源码构建)。
+
+### Chromium
+
+1. 打开浏览器的扩展管理页。Chrome 使用 `chrome://extensions/`，Edge 使用 `edge://extensions/`，其他浏览器可从设置中打开「扩展程序」。
+2. 开启「开发者模式」，点击「加载已解压的扩展程序」（Load unpacked），选择**直接包含 `manifest.json` 的文件夹**。
+3. 确认 Ooze 已启用，将图标固定到工具栏。浏览器会直接读取该文件夹，安装后请勿移动或删除。
+
+### Firefox
+
+Firefox ZIP 未经 Mozilla 签名，适合临时试用。正式版 Firefox 需要签名才能长期安装。
+
+1. 打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」（Load Temporary Add-on）。
+2. 选择解压目录中的 **`manifest.json` 文件**，确认 Ooze 出现在「临时扩展」列表中。
+3. 重启 Firefox 后，如需继续使用，请重新执行以上步骤。
+
+### 验证安装
+
+刷新已打开的普通网页，首次点击 Ooze 图标会打开设置页。按[配置](#配置)填写 API Base、API Key 和模型名称，点击「保存设置」。回到网页选中文字，点击选区旁的「翻译」即可查看译文。
 
 ## 更新
 
-通过「加载已解压的扩展程序」安装的 Ooze 需要手动更新。**保留原安装路径，不要先卸载扩展**，以免丢失已保存的设置。
-
-1. 从 [GitHub Releases](https://github.com/ghoulr/ooze/releases) 下载新版安装包，解压后用新文件覆盖原安装目录中的文件。确认 `manifest.json` 仍在原位置，没有多套一层目录。
-2. 打开扩展管理页，点击 Ooze 卡片上的「重新加载」按钮，确认显示的版本号与发布版一致。
-3. 刷新已打开的网页，再试一次划词翻译。
+1. 从 [GitHub Releases](https://github.com/ghoulr/ooze/releases) 下载同一平台的新版 ZIP，用解压后的文件覆盖原目录中的文件，确保 `manifest.json` 仍在原位置。**不要先卸载扩展**，以免丢失设置。
+2. Chromium 在扩展管理页点击 Ooze 的「重新加载」。Firefox 在 `about:debugging#/runtime/this-firefox` 中点击「重新载入」。如果临时扩展已移除，按[Firefox 安装步骤](#firefox)重新加载。
+3. 核对版本号和启用状态，刷新已打开的网页，再试一次划词翻译。
 
 ## 命令行与智能体
 
-在 macOS 或 Linux 上，安装并登录 [GitHub CLI](https://cli.github.com/)，确认已安装 `unzip`。以下命令会下载最新发布版，默认解压到 `$HOME/Ooze`。更新时请先将 `dir` 设为原安装目录的绝对路径，命令会覆盖其中的同名文件。
+在 macOS 或 Linux 上，安装并登录 [GitHub CLI](https://cli.github.com/)，确认已安装 `unzip`。以下命令默认下载 Chromium 包，兼容 v0.1.1 的旧文件名。下载 Firefox 包时，将 `pattern` 改为 `'Ooze-*-Firefox.zip'`，并使用单独的目录，例如 `$HOME/Ooze-Firefox`。更新时请将 `dir` 设为原安装目录的绝对路径。
 
 ```sh
 (
   set -e
   dir="$HOME/Ooze"
+  pattern='Ooze-*-Chrom*.zip'
   tmp=$(mktemp -d)
   gh release download --repo ghoulr/ooze \
-    --pattern 'Ooze-*-Ardia-Chrome.zip' --output "$tmp/Ooze.zip"
+    --pattern "$pattern" --output "$tmp/Ooze.zip"
   unzip -tq "$tmp/Ooze.zip"
   unzip -oq "$tmp/Ooze.zip" -d "$dir"
   test -f "$dir/manifest.json"
@@ -44,14 +62,7 @@ Ardia 和 Chrome 共用一个安装包。使用发布版无需安装 Node.js 或
 )
 ```
 
-**首次安装**时，从[下载与安装](#下载与安装)第 3 步继续，在浏览器中加载命令输出的目录。Ardia 的 `extensions.install` 不接受本地文件夹。
-
-**更新后**，在 Chrome 中按[更新](#更新)第 2、3 步操作。使用 Ardia CLI 时，可以运行 `ardia call extensions.list` 查找 Ooze 的 ID，将下面的 `EXTENSION_ID` 替换为实际值。重新加载后核对版本号和启用状态，再刷新网页。
-
-```sh
-ardia call extensions.reload -p id=EXTENSION_ID
-ardia call extensions.list
-```
+命令只负责下载和解压。首次安装请按 [Chromium](#chromium) 或 [Firefox](#firefox) 的步骤在浏览器中加载。更新后请[重新加载扩展](#更新)并核对版本。
 
 ## 配置
 
@@ -104,23 +115,24 @@ bun install --frozen-lockfile
 bun run build
 ```
 
-从[下载与安装](#下载与安装)第 3 步继续，加载 `.output/chrome-mv3`。更新源码后重新运行安装依赖和构建命令，在浏览器中重新加载扩展并刷新网页。
+默认构建 [Chromium](#chromium) 版，加载目录 `.output/chrome-mv3`。构建 [Firefox](#firefox) 版时，将最后一条命令换成 `bun run build:firefox`，临时加载 `.output/firefox-mv2/manifest.json`。更新源码后重新构建，在浏览器中重新加载扩展并刷新网页。
 
 ### 常用命令
 
+两个开发命令都启用热更新，不会自动启动浏览器或创建独立的浏览器配置文件。保持开发服务运行，在日常使用的浏览器中手动加载对应的开发版。若已安装正式版，建议调试期间先将其停用，避免两个版本同时运行。
+
 | 命令 | 用途 |
 | --- | --- |
-| `bun run dev:ardia` | 启动热更新，首次在 Ardia 手动加载 `.output/chrome-mv3-dev` |
-| `bun run dev` | 启动 WXT 并自动打开 Chrome |
+| `bun run dev` | 在 [Chromium](#chromium) 浏览器中加载 `.output/chrome-mv3-dev` 目录 |
+| `bun run dev:firefox` | 在 [Firefox](#firefox) 中临时加载 `.output/firefox-mv2-dev/manifest.json` |
 | `bun check` | 依次运行 Oxlint、Svelte 和 TypeScript 检查、测试 |
 | `bun test` | 运行 `tests/` 下的接口和构建测试，可加 `--watch` 监听变更 |
-| `bun run zip` | 在 `.output` 下生成发布压缩包 |
-
-Firefox 和 Edge 保留单独的开发、构建和打包命令，在 `dev`、`build` 或 `zip` 后加 `:firefox` 或 `:edge` 即可。
+| `bun run zip` | 在 `.output` 下生成 Chromium ZIP |
+| `bun run zip:firefox` | 在 `.output` 下生成 Firefox ZIP |
 
 ## 自动发版
 
-向 GitHub 推送新的版本标签（如 `v0.1.1` 或 `0.1.1`）会触发 GitHub Actions。工作流在构建环境中使用标签里的版本号，运行 `bun check` 和 `bun run zip`。全部通过后，工作流创建 GitHub Release，附上 Ardia 和 Chrome 共用的 ZIP。仓库里的版本号保持不变。
+向 GitHub 推送新的版本标签（如 `v0.1.2` 或 `0.1.2`）会触发 GitHub Actions。工作流使用标签里的版本号运行 `bun check`，分别打包 Chromium 和 Firefox，并用 `web-ext lint` 校验 Firefox 版。全部通过后，两个 ZIP 会附到同一个 GitHub Release。仓库里的版本号保持不变。
 
 ## 许可证
 
