@@ -2,8 +2,14 @@ import { expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
 import { articleBlocks } from '../src/lib/reader';
 
+function documentOf(body: string) {
+  const { document } = parseHTML(`<html><head><title>Field notes</title></head><body>${body}</body></html>`);
+  for (const node of document.querySelectorAll<HTMLElement>('*')) node.checkVisibility = () => !node.hidden;
+  return document;
+}
+
 function page(content: string) {
-  return parseHTML(`<html><head><title>Field notes</title></head><body><main>${content}</main></body></html>`).document;
+  return documentOf(`<main>${content}</main>`);
 }
 
 test('keeps the actual title and prose list while rejecting topic links inside the article', () => {
@@ -91,5 +97,28 @@ test('adds referenced footnotes once, excluding generic superscripts and bibliog
   expect(blocks.map(n => n.textContent)).toEqual([
     'Field notes', 'We came back later in the day.1', 'There was mist over the water.1\n      23',
     'The tides were high.', 'Near the pier.',
+  ]);
+});
+
+test('retries past unlikely page wrappers and ignores non-title h1 elements', () => {
+  const prose = 'We followed the river past the old bridge and recorded how the current shifted along the gravel bar. '.repeat(6).trim();
+  const doc = documentOf(`
+    <span class="Header-headerHeight">
+      <div class="post">
+        <div class="post-title">
+          <h1>159</h1>
+          <h1><a href="/field-notes">Field notes</a></h1>
+          <h1 hidden>Draft title</h1>
+          <h1>159</h1>
+        </div>
+        <div class="post-content">
+          <h2>Summary</h2>
+          <p>${prose}</p>
+        </div>
+      </div>
+    </span>
+    <div style="opacity:0.001">x</div>`);
+  expect(articleBlocks(doc).map(node => node.textContent)).toEqual([
+    'Field notes', 'Summary', prose,
   ]);
 });

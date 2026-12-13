@@ -3,12 +3,8 @@ import { prepareArticle, translateArticle } from './article';
 import { decodeBatch } from './batch';
 import { headings, readSource, renderTranslation } from './format';
 import type { Language } from './language';
-import { articleBlocks, articleCandidates, blockElement, InlineParagraph, isVisible, type Block } from './reader';
+import { articleBlocks, articleCandidates, blockElement, hasText, InlineParagraph, type Block } from './reader';
 import type { Translation } from './translate';
-
-function needsTranslation(node: Block) {
-  return isVisible(blockElement(node)) && /\p{L}/u.test(node.innerText);
-}
 
 export async function requestTranslation(text: string | string[], context = '', target?: Language): Promise<Translation> {
   try {
@@ -43,7 +39,7 @@ function appendTranslation(node: Block, text: string, links: string[], target: L
 }
 
 function readArticle(doc: Document, url: string, candidates: HTMLElement[]) {
-  const nodes = articleBlocks(doc, candidates).filter(needsTranslation);
+  const nodes = articleBlocks(doc, candidates).filter(hasText);
   const article = prepareArticle(nodes.map(node => node.innerText.trim()));
   return { url, count: candidates.length, nodes, ...article };
 }

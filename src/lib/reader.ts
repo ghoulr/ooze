@@ -39,8 +39,12 @@ function isContent(node: HTMLElement, copy: HTMLElement) {
   return true;
 }
 
-export function isVisible(node: HTMLElement) {
+function isVisible(node: HTMLElement) {
   return node.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+}
+
+export function hasText(node: Block) {
+  return isVisible(blockElement(node)) && /\p{L}/u.test(node.innerText);
 }
 
 export class InlineParagraph {
@@ -145,7 +149,6 @@ function extract(doc: Document, originals: HTMLElement[]) {
     nodes.push(source);
   });
   const article = new Readability(copy, {
-    charThreshold: 1,
     serializer: node => (node as Element).querySelectorAll<HTMLElement>('[data-ooze-block]'),
   }).parse();
   const selected = new Set(Array.from(article?.content ?? [], node => Number(node.dataset.oozeBlock)));
@@ -183,17 +186,17 @@ export function articleCandidates(doc: Document) {
 export function articleBlocks(doc: Document, candidates = articleCandidates(doc)) {
   const { nodes, selected } = extract(doc, candidates);
   const elements = nodes.map(blockElement);
-  const first = elements.findIndex((node, i) => selected.has(i) && !node.matches(headings));
+  const first = elements.findIndex((node, i) => selected.has(i) && !node.matches(headings) && hasText(nodes[i]!));
   if (first < 0) return [];
 
   // Reader mode can separate the title and introductory paragraph from the body.
   const before = elements.slice(0, first);
-  const title = before.findLastIndex(node => node.matches('h1'));
+  const title = before.findLastIndex(node => node.matches('h1') && hasText(node));
   if (title >= 0) {
     selected.add(title);
     const header = elements[title]!.parentElement;
     if (header && !header.contains(elements[first]!)) {
-      const lead = before.findLastIndex((node, i) => i > title && node.matches('p') &&
+      const lead = before.findLastIndex((node, i) => i > title && node.matches('p') && hasText(node) &&
         header.contains(node) && !node.closest('details') && !node.querySelector('time'));
       if (lead >= 0) selected.add(lead);
     }
