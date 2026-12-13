@@ -49,3 +49,35 @@ test('removes an extra model paragraph wrapper without losing inline formatting'
   expect(target.textContent).toBe('参阅风险报告。');
   expect(target.querySelector('strong')?.textContent).toBe('风险报告');
 });
+
+test('preserves CSS-styled citation superscripts and renders superscript links without underlines', () => {
+  const node = fragment(
+    '<p>On <cite><a href="https://arxiv.org/abs/2607.04434">RoboDojo</a>'
+    + '<a style="vertical-align:super" href="#reference-robodojo">1</a></cite>, fine-tuned π<sub>0.5</sub>.</p>',
+  );
+  const source = readSource(node, node.innerText);
+  expect(source.text).toBe('On <a1>RoboDojo</a1><sup><a2>1</a2></sup>, fine-tuned π<sub>0.5</sub>.');
+  expect(source.links).toEqual(['https://arxiv.org/abs/2607.04434', 'https://example.org/docs/#reference-robodojo']);
+
+  const target = fragment('<span></span>');
+  renderTranslation(target, '在 <a1>RoboDojo</a1><sup><a2>1</a2></sup> 上，微调后的 π<sub>0.5</sub>。', source.links);
+  const [nameLink, refLink] = Array.from(target.querySelectorAll('a'));
+  expect(nameLink?.style.textDecoration).toBe('underline');
+  expect(target.querySelector('sup')?.style.lineHeight).toBe('0');
+  expect(refLink?.parentElement?.localName).toBe('sup');
+  expect(refLink?.style.textDecoration).toBe('none');
+  expect(target.querySelector('sub')?.textContent).toBe('0.5');
+});
+
+test('avoids duplicate superscript nesting and styles script-only links cleanly regardless of tag order', () => {
+  const node = fragment('<p>Note<sup><a style="vertical-align:super" href="#fn1">1</a></sup> and <a href="/pi">π<sub>0.5</sub></a></p>');
+  const source = readSource(node, node.innerText);
+  expect(source.text).toBe('Note<sup><a1>1</a1></sup> and <a2>π<sub>0.5</sub></a2>');
+
+  const target = fragment('<span></span>');
+  renderTranslation(target, '注释<a1><sup>1</sup></a1>与<a2>π<sub>0.5</sub></a2>', source.links);
+  const [refLink, piLink] = Array.from(target.querySelectorAll('a'));
+  expect(refLink?.style.textDecoration).toBe('none');
+  expect(piLink?.style.textDecoration).toBe('underline');
+  expect(piLink?.querySelector('sub')?.textContent).toBe('0.5');
+});
