@@ -1,6 +1,6 @@
 {
   "name": "ooze",
-  "version": "0.0.1",
+  "version": "0.1.1",
   "license": "MIT",
   "private": true,
   "description": "Ooze browser extension for Ardia and Chrome.",

@@ -7,15 +7,15 @@ export interface Source {
   links: string[];
 }
 
-export function readSource(root: Element, plain: string, range?: Range): Source {
+export function readSource(root: Element | ChildNode[], plain: string, range?: Range): Source {
   const links: string[] = [];
   // A selection can start inside several nested formatting elements.
-  if (range) {
+  if (range && !Array.isArray(root)) {
     for (let parent = root.parentElement; parent; parent = parent.parentElement) {
       if (parent.matches(formatted)) root = parent;
     }
   }
-  if (!root.matches(formatted) && !root.querySelector(formatted)) return { text: plain, links };
+  if (!Array.isArray(root) && !root.matches(formatted) && !root.querySelector(formatted)) return { text: plain, links };
 
   function read(node: Node): string {
     if (range && !range.intersectsNode(node)) return '';
@@ -42,7 +42,7 @@ export function readSource(root: Element, plain: string, range?: Range): Source 
     return el.matches('p,li,div,blockquote') ? text + '\n' : text;
   }
 
-  const text = read(root).trim();
+  const text = (Array.isArray(root) ? root.map(read).join('') : read(root)).trim();
   // Never include hidden content or text outside the actual selection.
   if (text.replace(marker, '').replace(/\s/g, '') !== plain.replace(/\s/g, '')) {
     return { text: plain, links: [] };

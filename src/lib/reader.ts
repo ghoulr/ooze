@@ -20,9 +20,13 @@ function contentRoot(doc: Document) {
   return doc.querySelector('main, [role="main"]') ?? doc.body;
 }
 
-function isContent(node: HTMLElement) {
-  if (node.isContentEditable || node.closest(ignored) || node.querySelector(blocks)) return false;
-  if (/(^|[\s_-])(author|byline|pubdates?|metadata|footer)([\s_-]|$)/i.test(node.className)) return false;
+function isIgnored(node: HTMLElement) {
+  return node.isContentEditable || node.closest(ignored) ||
+    /(^|[\s_-])(author|byline|pubdates?|metadata|footer)([\s_-]|$)/i.test(node.className);
+}
+
+function isContent(node: HTMLElement, copy: HTMLElement) {
+  if (isIgnored(node) || copy.querySelector(blocks)) return false;
   if (node.matches('div:not([role="paragraph"])')) {
     if (node.parentElement?.closest(blocks)) return false;
     if (node.querySelector('div, section, article, ul, ol, table, pre, form, nav, button')) return false;
@@ -35,14 +39,101 @@ function isContent(node: HTMLElement) {
   return true;
 }
 
-function extract(doc: Document, nodes: HTMLElement[]) {
+export function isVisible(node: HTMLElement) {
+  return node.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+}
+
+export class InlineParagraph {
+  constructor(readonly parent: HTMLElement, readonly parts: ChildNode[]) {}
+
+  get textContent() {
+    return this.parts.map(node => node.textContent).join('');
+  }
+
+  get innerText() {
+    return this.parts.map(node => {
+      if (node.nodeType === node.TEXT_NODE) return node.textContent!.replace(/\s+/g, ' ');
+      if (node.nodeName === 'BR') return '\n';
+      const element = node as HTMLElement;
+      return !element.matches(ignored) && isVisible(element) ? element.innerText : '';
+    }).join('').replace(/[ \t]+/g, ' ');
+  }
+
+  get isConnected() {
+    return this.parent.isConnected && this.parts.every((node, i) =>
+      node.parentNode === this.parent && (!i || node.previousSibling === this.parts[i - 1]));
+  }
+
+  contains(anchor: Node | null) {
+    return this.parts.some(node => node.contains(anchor));
+  }
+}
+
+export type Block = HTMLElement | InlineParagraph;
+
+export function blockElement(node: Block) {
+  return node instanceof InlineParagraph ? node.parent : node;
+}
+
+function paragraphRanges(children: ChildNode[]) {
+  const ranges: [number, number][] = [];
+  let blankLine = false;
+  let start = 0;
+  for (const [i, node] of children.entries()) {
+    if (node.nodeType === node.TEXT_NODE) continue;
+    if (node.nodeName === 'BR') {
+      let next = i + 1;
+      while (children[next]?.nodeType === node.TEXT_NODE && !children[next]!.textContent?.trim()) next++;
+      if (children[next]?.nodeName !== 'BR') continue;
+      blankLine = true;
+      ranges.push([start, i]);
+      start = next + 1;
+    } else {
+      const el = node as Element;
+      if (node.nodeType === node.ELEMENT_NODE && el.matches('span, font, a, b, strong, i, em, u, sup, sub') &&
+        !el.querySelector(candidates + ', br + br')) continue;
+      ranges.push([start, i]);
+      start = i + 1;
+    }
+  }
+  ranges.push([start, children.length]);
+  return blankLine ? ranges : [];
+}
+
+// Give runs separated by blank lines real paragraphs only in the Readability copy.
+function wrapParagraphs(parent: HTMLElement, original: HTMLElement, sources: Map<HTMLElement, Block>) {
+  if (isIgnored(original) || original.closest(blocks)) return;
+  const children = Array.from(parent.childNodes);
+  const live = Array.from(original.childNodes);
+  for (const [start, end] of paragraphRanges(children)) {
+    const parts = children.slice(start, end);
+    if (!parts.some(node => node.nodeName !== 'A' && node.textContent?.trim())) continue;
+    const paragraph = parent.ownerDocument.createElement('p');
+    parts[0]!.before(paragraph);
+    paragraph.append(...parts);
+    sources.set(paragraph, new InlineParagraph(original, live.slice(start, end)));
+  }
+}
+
+function extract(doc: Document, originals: HTMLElement[]) {
   const copy = doc.cloneNode(true) as Document;
   const root = contentRoot(copy);
   if (root !== copy.body) copy.body.replaceChildren(root);
 
+  const sources = new Map<HTMLElement, Block>();
+  const parents = new Map<HTMLElement, HTMLElement>();
+  articleCandidates(copy).forEach((node, i) => {
+    const original = originals[i]!;
+    if (node.localName === 'br') parents.set(node.parentElement!, original.parentElement!);
+    else sources.set(node, original);
+  });
+  for (const [parent, original] of parents) wrapParagraphs(parent, original, sources);
+
   // Readability may rebuild the DOM. Keep stable indices only on the disposable copy.
-  root.querySelectorAll<HTMLElement>(candidates).forEach((node, i) => {
-    if (!isContent(nodes[i]!)) return;
+  const nodes: Block[] = [];
+  root.querySelectorAll<HTMLElement>(candidates).forEach(node => {
+    const source = sources.get(node)!;
+    if (!(source instanceof InlineParagraph) && !isContent(source, node)) return;
     if (node.matches('div')) {
       // Plain text divs are otherwise unwrapped during extraction.
       const paragraph = copy.createElement('p');
@@ -50,18 +141,28 @@ function extract(doc: Document, nodes: HTMLElement[]) {
       node.append(paragraph);
       node = paragraph;
     }
-    node.dataset.oozeBlock = String(i);
+    node.dataset.oozeBlock = String(nodes.length);
+    nodes.push(source);
   });
   const article = new Readability(copy, {
     charThreshold: 1,
     serializer: node => (node as Element).querySelectorAll<HTMLElement>('[data-ooze-block]'),
   }).parse();
-  return new Set(Array.from(article?.content ?? [], node => Number(node.dataset.oozeBlock)));
+  const selected = new Set(Array.from(article?.content ?? [], node => Number(node.dataset.oozeBlock)));
+  return { nodes, selected };
 }
 
-function includeFootnotes(body: HTMLElement[]) {
+function includeFootnotes(body: Block[]) {
   const result = new Set(body);
-  const refs = body.flatMap(node => Array.from(node.querySelectorAll('a[role~="doc-noteref"], a[data-footnote-ref]')));
+  const selector = 'a[role~="doc-noteref"], a[data-footnote-ref]';
+  const refs = body.flatMap(node => {
+    if (!(node instanceof InlineParagraph)) return Array.from(node.querySelectorAll(selector));
+    return node.parts.flatMap(part => {
+      if (part.nodeType !== part.ELEMENT_NODE) return [];
+      const el = part as Element;
+      return el.matches(selector) ? [el] : Array.from(el.querySelectorAll(selector));
+    });
+  });
   for (const ref of refs) {
     const href = ref.getAttribute('href');
     if (!href?.startsWith('#')) continue;
@@ -76,23 +177,24 @@ function includeFootnotes(body: HTMLElement[]) {
 }
 
 export function articleCandidates(doc: Document) {
-  return Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates));
+  return Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates + ', br + br'));
 }
 
-export function articleBlocks(doc: Document, nodes = articleCandidates(doc)) {
-  const selected = extract(doc, nodes);
-  const first = nodes.findIndex((node, i) => selected.has(i) && !node.matches(headings));
+export function articleBlocks(doc: Document, candidates = articleCandidates(doc)) {
+  const { nodes, selected } = extract(doc, candidates);
+  const elements = nodes.map(blockElement);
+  const first = elements.findIndex((node, i) => selected.has(i) && !node.matches(headings));
   if (first < 0) return [];
 
   // Reader mode can separate the title and introductory paragraph from the body.
-  const before = nodes.slice(0, first);
-  const title = before.findLastIndex(node => node.matches('h1') && isContent(node));
+  const before = elements.slice(0, first);
+  const title = before.findLastIndex(node => node.matches('h1'));
   if (title >= 0) {
     selected.add(title);
-    const header = nodes[title]!.parentElement;
-    if (header && !header.contains(nodes[first]!)) {
+    const header = elements[title]!.parentElement;
+    if (header && !header.contains(elements[first]!)) {
       const lead = before.findLastIndex((node, i) => i > title && node.matches('p') &&
-        header.contains(node) && !node.closest('details') && !node.querySelector('time') && isContent(node));
+        header.contains(node) && !node.closest('details') && !node.querySelector('time'));
       if (lead >= 0) selected.add(lead);
     }
   }

@@ -42,6 +42,22 @@ test('a link directory does not become an article when there is no prose', () =>
   expect(articleBlocks(doc)).toHaveLength(0);
 });
 
+test('maps blank-line paragraphs alongside regular blocks without changing the page', () => {
+  const doc = page(`<nav>Menu<br><br>Archives</nav>
+    <span><h1>Field notes<br></h1>
+    We followed the river downstream for a mile.<br>
+    <br>We saw a <b>heron</b> near the bridge.<br><br>
+    <p>We rested on the bank.</p>
+    Then we walked back along the other side.</span>
+    <footer>Contact<br><br>Terms</footer>`);
+  const original = doc.body.innerHTML;
+  expect(articleBlocks(doc).map(node => node.textContent!.trim())).toEqual([
+    'Field notes', 'We followed the river downstream for a mile.', 'We saw a heron near the bridge.',
+    'We rested on the bank.', 'Then we walked back along the other side.',
+  ]);
+  expect(doc.body.innerHTML).toBe(original);
+});
+
 test('recovers an introduction separated from the body without adding the byline', () => {
   const doc = page(`
     <div class="header">

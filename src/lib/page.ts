@@ -3,12 +3,11 @@ import { prepareArticle, translateArticle } from './article';
 import { decodeBatch } from './batch';
 import { headings, readSource, renderTranslation } from './format';
 import type { Language } from './language';
-import { articleBlocks, articleCandidates } from './reader';
+import { articleBlocks, articleCandidates, blockElement, InlineParagraph, isVisible, type Block } from './reader';
 import type { Translation } from './translate';
 
-function needsTranslation(node: HTMLElement) {
-  if (!node.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
-  return /\p{L}/u.test(node.innerText);
+function needsTranslation(node: Block) {
+  return isVisible(blockElement(node)) && /\p{L}/u.test(node.innerText);
 }
 
 export async function requestTranslation(text: string | string[], context = '', target?: Language): Promise<Translation> {
@@ -19,8 +18,9 @@ export async function requestTranslation(text: string | string[], context = '', 
   }
 }
 
-function appendTranslation(node: HTMLElement, text: string, links: string[], target: Language) {
-  const line = node.ownerDocument.createElement('span');
+function appendTranslation(node: Block, text: string, links: string[], target: Language) {
+  const element = blockElement(node);
+  const line = element.ownerDocument.createElement('span');
   line.lang = target;
   line.dir = 'ltr';
   line.translate = false;
@@ -30,13 +30,14 @@ function appendTranslation(node: HTMLElement, text: string, links: string[], tar
     line-height:1.7; white-space:pre-line; letter-spacing:normal; text-transform:none;
     text-wrap:pretty; text-autospace:normal; color:color-mix(in srgb, currentColor 85%, transparent);
   `;
-  if (node.matches(headings)) {
+  if (element.matches(headings)) {
     line.style.fontSize = 'clamp(min(1em, 18px), .72em, 36px)';
     line.style.fontWeight = 'inherit';
     line.style.lineHeight = '1.35';
     line.style.textWrap = 'balance';
   }
-  node.append(line);
+  if (node instanceof InlineParagraph) node.parts.at(-1)!.after(line);
+  else node.append(line);
   renderTranslation(line, text, links);
   return line;
 }
@@ -47,7 +48,7 @@ function readArticle(doc: Document, url: string, candidates: HTMLElement[]) {
   return { url, count: candidates.length, nodes, ...article };
 }
 
-function matchesSource(node: HTMLElement, text: string) {
+function matchesSource(node: Block, text: string) {
   return node.isConnected && node.innerText.trim() === text;
 }
 
@@ -104,7 +105,8 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
       if (current !== lines || failed) return false;
       const items = indices.filter(unchanged).map(index => {
         const node = nodes[index]!;
-        return { index, node, source: readSource(node, texts[index]!) };
+        const source = readSource(node instanceof InlineParagraph ? node.parts : node, texts[index]!);
+        return { index, node, source };
       });
       if (!items.length) return true;
       const passages = items.map(item => item.source.text);
