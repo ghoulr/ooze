@@ -30,8 +30,11 @@ export function prepareArticle(texts: string[]) {
 export async function translateArticle(
   { texts, groups }: ReturnType<typeof prepareArticle>,
   visit: (indices: number[], context: string) => Promise<boolean>,
+  skip?: ReadonlySet<number>,
 ) {
-  for (const { indices: group, context } of groups) {
+  for (const { indices: raw, context } of groups) {
+    const group = skip ? raw.filter(i => !skip.has(i)) : raw;
+    if (!group.length) continue;
     // Start with one paragraph per worker, then batch the rest of the page.
     const opening = group.filter(i => i < concurrency);
     const batches = [

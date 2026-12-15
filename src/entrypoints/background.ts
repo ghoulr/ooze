@@ -1,3 +1,4 @@
+import { pageCache } from '@/lib/cache';
 import { browserLanguage, type Language } from '@/lib/language';
 import { preferences, type Settings } from '@/lib/settings';
 import { translate, type Translation } from '@/lib/translate';
@@ -29,9 +30,50 @@ export default defineBackground(() => {
     }
   });
 
-  browser.runtime.onMessage.addListener((message, _sender, respond) => {
+  browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'settings') {
       void browser.runtime.openOptionsPage();
+      return;
+    }
+    if (message.type === 'cache:get') {
+      if (sender.tab?.incognito) {
+        respond({});
+        return;
+      }
+      pageCache.read(message.url, message.target).then(respond, (error) => {
+        console.error('Cache read failed', error);
+        respond({});
+      });
+      return true;
+    }
+    if (message.type === 'cache:put') {
+      if (sender.tab?.incognito) {
+        respond({ ok: true });
+        return;
+      }
+      pageCache.write(message.url, message.target, message.entries).then(() => respond({ ok: true }), (error) => {
+        console.error('Cache write failed', error);
+        respond({ ok: false });
+      });
+      return true;
+    }
+    if (message.type === 'cache:delete') {
+      if (sender.tab?.incognito) {
+        respond({ ok: true });
+        return;
+      }
+      pageCache.remove(message.url, message.target).then(() => respond({ ok: true }), (error) => {
+        console.error('Cache delete failed', error);
+        respond({ ok: false });
+      });
+      return true;
+    }
+    if (message.type === 'cache:clear') {
+      pageCache.clear().then(() => respond({ ok: true }), (error) => {
+        console.error('Cache clear failed', error);
+        respond({ ok: false });
+      });
+      return true;
     }
     if (message.type !== 'translate') return;
 

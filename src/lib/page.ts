@@ -6,6 +6,39 @@ import type { Language } from './language';
 import { articleBlocks, articleCandidates, blockElement, hasText, InlineParagraph, type Block } from './reader';
 import type { Translation } from './translate';
 
+export type NoticeAction = 'settings' | 'retranslate';
+
+export interface PageCacheBridge {
+  read(url: string, target: Language): Promise<Record<string, string>>;
+  write(url: string, target: Language, entries: Record<string, string>): Promise<void>;
+  remove(url: string, target: Language): Promise<void>;
+}
+
+const runtimeCache: PageCacheBridge = {
+  async read(url, target) {
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'cache:get', url, target });
+      return result && typeof result === 'object' ? result : {};
+    } catch {
+      return {};
+    }
+  },
+  async write(url, target, entries) {
+    try {
+      await browser.runtime.sendMessage({ type: 'cache:put', url, target, entries });
+    } catch {
+      // Ignore cache write failures when the extension context has disconnected.
+    }
+  },
+  async remove(url, target) {
+    try {
+      await browser.runtime.sendMessage({ type: 'cache:delete', url, target });
+    } catch {
+      // Ignore cache delete failures when the extension context has disconnected.
+    }
+  },
+};
+
 export async function requestTranslation(text: string | string[], context = '', target?: Language): Promise<Translation> {
   try {
     return await browser.runtime.sendMessage({ type: 'translate', text, context, target });
@@ -48,8 +81,15 @@ function matchesSource(node: Block, text: string) {
   return node.isConnected && node.innerText.trim() === text;
 }
 
-export function createPageTranslator(doc: Document, notify: (message: string, error?: boolean) => void) {
+export function createPageTranslator(
+  doc: Document,
+  notify: (message: string, action?: NoticeAction) => void,
+  cache: PageCacheBridge = runtimeCache,
+  translate: typeof requestTranslation = requestTranslation,
+) {
   let current: HTMLElement[] | undefined;
+  let lastTarget: Language | undefined;
+  let lastUrl: string | undefined;
   let snapshot: ReturnType<typeof readArticle> | undefined;
 
   function clear() {
@@ -80,17 +120,46 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
     return (group ?? groups[0])?.context ?? '';
   }
 
-  async function toggle(target: Language) {
+  async function run(target: Language, fresh: boolean) {
+    if (fresh) clear();
     const article = getArticle();
     if (current) {
       clear();
       return notify('已恢复原文');
     }
-    const { nodes, texts } = article;
+    const { url, nodes, texts } = article;
     if (!nodes.length) return notify('没有找到需要翻译的正文');
-    notify('正在翻译正文…');
+
+    lastTarget = target;
+    lastUrl = url;
     const lines: HTMLElement[] = [];
     current = lines;
+    if (fresh) await cache.remove(url, target);
+    const cached = fresh ? {} : await cache.read(url, target);
+    if (current !== lines) return;
+
+    const hit = new Set<number>();
+    nodes.forEach((node, index) => {
+      if (!matchesSource(node, texts[index]!)) return;
+      const source = readSource(node instanceof InlineParagraph ? node.parts : node, texts[index]!);
+      if (!Object.hasOwn(cached, source.text)) return;
+      const reply = cached[source.text];
+      if (typeof reply !== 'string' || !reply || isOversized(source.text, reply)) return;
+      hit.add(index);
+      if (reply !== texts[index] && reply !== source.text) {
+        lines.push(appendTranslation(node, reply, source.links, target));
+      }
+    });
+
+    if (hit.size === nodes.length) {
+      if (!lines.length) {
+        clear();
+        return notify('正文无需翻译', 'retranslate');
+      }
+      return notify('已加载缓存译文', 'retranslate');
+    }
+
+    notify('正在翻译正文…');
     let failed = false;
 
     function unchanged(index: number) {
@@ -106,17 +175,18 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
       });
       if (!items.length) return true;
       const passages = items.map(item => item.source.text);
-      const result = await requestTranslation(passages.length === 1 ? passages[0]! : passages, context, target);
+      const result = await translate(passages.length === 1 ? passages[0]! : passages, context, target);
       if (current !== lines || failed) return false;
       if ('error' in result) {
         failed = true;
         if (!lines.length) clear();
-        notify(result.error, true);
+        notify(result.error, 'settings');
         return false;
       }
 
       const replies = items.length === 1 ? [result.text] : decodeBatch(result.text, items.length);
       const retry: [number, string][] = [];
+      const saved: Record<string, string> = Object.create(null);
       items.forEach(({ index, node, source }, i) => {
         if (!unchanged(index)) return;
         const reply = replies[i];
@@ -124,10 +194,14 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
           if (items.length > 1) retry.push([index, context]);
         } else if (isOversized(source.text, reply)) {
           if (items.length > 1) retry.push([index, '']);
-        } else if (reply !== texts[index] && reply !== source.text) {
-          lines.push(appendTranslation(node, reply, source.links, target));
+        } else {
+          saved[source.text] = reply;
+          if (reply !== texts[index] && reply !== source.text) {
+            lines.push(appendTranslation(node, reply, source.links, target));
+          }
         }
       });
+      if (Object.keys(saved).length) void cache.write(url, target, saved);
       // Retry missing or oversized batch entries once, using the same worker.
       for (const [index, nextContext] of retry) {
         if (!(await visit([index], nextContext))) return false;
@@ -135,11 +209,24 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
       return true;
     }
 
-    await translateArticle(article, visit);
-    if (current === lines && !lines.length) {
+    await translateArticle(article, visit, hit);
+    if (current !== lines || failed) return;
+    if (!lines.length) {
       clear();
-      notify('正文无需翻译');
+      notify('正文无需翻译', hit.size ? 'retranslate' : undefined);
+    } else if (hit.size) {
+      notify('已加载缓存译文', 'retranslate');
     }
   }
-  return { toggle, clear, selectionContext };
+
+  function toggle(target: Language) {
+    return run(target, false);
+  }
+
+  function retranslate() {
+    if (!lastTarget || doc.URL.split('#')[0] !== lastUrl) return;
+    return run(lastTarget, true);
+  }
+
+  return { toggle, retranslate, clear, selectionContext };
 }

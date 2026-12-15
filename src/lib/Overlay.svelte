@@ -3,7 +3,7 @@
   import { browser } from 'wxt/browser';
   import { readSource, renderTranslation, type Source } from './format';
   import { languages, type Language } from './language';
-  import { createPageTranslator, requestTranslation } from './page';
+  import { createPageTranslator, requestTranslation, type NoticeAction } from './page';
   import { theme } from './theme';
 
   let { host }: { host: HTMLElement } = $props();
@@ -13,7 +13,7 @@
   let content = $state('');
   let target = $state<Language>();
   let notice = $state('');
-  let failed = $state(false);
+  let noticeAction = $state<NoticeAction>();
   let x = $state(0);
   let y = $state(0);
   let height = $state(0);
@@ -23,11 +23,14 @@
   let timer: ReturnType<typeof setTimeout>;
   let request = 0;
 
-  const page = createPageTranslator(document, (message, error = false) => {
+  const page = createPageTranslator(document, (message, action) => {
     clearTimeout(timer);
     notice = message;
-    failed = error;
-    timer = setTimeout(() => notice = '', error ? 8000 : 1800);
+    noticeAction = action;
+    timer = setTimeout(() => {
+      notice = '';
+      noticeAction = undefined;
+    }, action === 'settings' ? 8000 : action ? 5500 : 1800);
   });
 
   onMount(() => {
@@ -46,6 +49,7 @@
     request++;
     panel = undefined;
     notice = '';
+    noticeAction = undefined;
     selection = { text: '', links: [] };
     anchor = null;
   }
@@ -87,6 +91,12 @@
   function settings() {
     close();
     void browser.runtime.sendMessage({ type: 'settings' });
+  }
+
+  function retranslate() {
+    notice = '';
+    noticeAction = undefined;
+    void page.retranslate();
   }
 
   let left = $derived(Math.max(10, Math.min(x - 16, viewportWidth - width - 10)));
@@ -132,7 +142,11 @@
 {/if}
 {#if notice}
   <div class="notice" data-ooze-theme={$theme} role="status">{notice}
-    {#if failed}<button class="settings" onclick={settings}>打开设置</button>{/if}
+    {#if noticeAction === 'settings'}
+      <button class="settings" onclick={settings}>打开设置</button>
+    {:else if noticeAction === 'retranslate'}
+      <button class="settings" onclick={retranslate}>重新翻译</button>
+    {/if}
   </div>
 {/if}
 

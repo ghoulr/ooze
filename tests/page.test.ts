@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { parseHTML } from 'linkedom';
-import { createPageTranslator } from '../src/lib/page';
+import { createPageTranslator, type NoticeAction, type PageCacheBridge } from '../src/lib/page';
+import type { Translation } from '../src/lib/translate';
 
 function reader(html: string) {
   const { document } = parseHTML(`<html><head></head><body><main>${html}</main></body></html>`);
@@ -65,4 +66,114 @@ test('skips overflowing single-line ellipsis previews while keeping non-overflow
       : { whiteSpace: 'normal', textOverflow: 'clip' },
   });
   expect(context('p')).toBe('Main article prose that belongs in the reading view.\n\nShort note that fits on one line.');
+});
+
+test('reuses cached page translations, fills newly added paragraphs, and retranslates on demand', async () => {
+  const { document } = parseHTML(
+    '<html><head></head><body><main><article>'
+    + '<p>First paragraph of the article.</p>'
+    + '<p>Second paragraph of the article.</p>'
+    + '</article></main></body></html>',
+  );
+  Object.defineProperty(document, 'URL', { value: 'https://example.org/post#intro', configurable: true });
+  for (const node of document.querySelectorAll<HTMLElement>('*')) node.checkVisibility = () => !node.hidden;
+
+  const store = new Map<string, Record<string, string>>();
+  const cache: PageCacheBridge = {
+    async read(url, target) {
+      return { ...store.get(`${target}\n${url}`) };
+    },
+    async write(url, target, entries) {
+      const key = `${target}\n${url}`;
+      store.set(key, { ...store.get(key), ...entries });
+    },
+    async remove(url, target) {
+      store.delete(`${target}\n${url}`);
+    },
+  };
+
+  let calls = 0;
+  let version = 1;
+  const notices: [string, NoticeAction | undefined][] = [];
+  const translate = async (text: string | string[]): Promise<Translation> => {
+    calls++;
+    if (Array.isArray(text)) {
+      return { text: JSON.stringify(text.map((item, i) => [`p${i + 1}`, `v${version}:${item}`])), target: 'zh-CN' };
+    }
+    return { text: `v${version}:${text}`, target: 'zh-CN' };
+  };
+
+  const page = createPageTranslator(document, (message, action) => notices.push([message, action]), cache, translate);
+  await page.toggle('zh-CN');
+  expect(calls).toBe(2);
+  expect(document.querySelectorAll('span[lang="zh-CN"]')).toHaveLength(2);
+
+  // Restore original and translate again: hits cache with zero API requests.
+  await page.toggle('zh-CN');
+  await page.toggle('zh-CN');
+  expect(calls).toBe(2);
+  expect(notices.at(-1)).toEqual(['已加载缓存译文', 'retranslate']);
+  expect(document.querySelector('p span[lang="zh-CN"]')?.textContent).toBe('v1:First paragraph of the article.');
+
+  // Add a third paragraph: only the new paragraph hits the API.
+  await page.toggle('zh-CN');
+  const third = document.createElement('p');
+  third.textContent = 'Third paragraph added later.';
+  third.checkVisibility = () => true;
+  document.querySelector('article')!.append(third);
+  await page.toggle('zh-CN');
+  expect(calls).toBe(3);
+  expect(document.querySelectorAll('span[lang="zh-CN"]')).toHaveLength(3);
+
+  // Retranslate clears the page cache, rescans newly appended paragraphs, and fetches fresh translations.
+  const fourth = document.createElement('p');
+  fourth.textContent = 'constructor';
+  fourth.checkVisibility = () => true;
+  document.querySelector('article')!.append(fourth);
+  version = 2;
+  await page.retranslate();
+  expect(calls).toBe(7);
+  expect(document.querySelectorAll('span[lang="zh-CN"]')).toHaveLength(4);
+  expect(document.querySelector('p span[lang="zh-CN"]')?.textContent).toBe('v2:First paragraph of the article.');
+
+  // Retranslate does nothing after SPA navigation to another URL.
+  Object.defineProperty(document, 'URL', { value: 'https://example.org/other', configurable: true });
+  await page.retranslate();
+  expect(calls).toBe(7);
+});
+
+test('cached unchanged translations still offer retranslate so users can recover from bad echoes', async () => {
+  const { document } = parseHTML('<html><head></head><body><main><p>constructor</p></main></body></html>');
+  Object.defineProperty(document, 'URL', { value: 'https://example.org/echo' });
+  for (const node of document.querySelectorAll<HTMLElement>('*')) node.checkVisibility = () => !node.hidden;
+
+  const store = new Map<string, Record<string, string>>();
+  const cache: PageCacheBridge = {
+    async read(url, target) {
+      return { ...store.get(`${target}\n${url}`) };
+    },
+    async write(url, target, entries) {
+      const key = `${target}\n${url}`;
+      store.set(key, { ...store.get(key), ...entries });
+    },
+    async remove(url, target) {
+      store.delete(`${target}\n${url}`);
+    },
+  };
+
+  let reply = 'constructor';
+  const notices: [string, NoticeAction | undefined][] = [];
+  const page = createPageTranslator(
+    document,
+    (message, action) => notices.push([message, action]),
+    cache,
+    async () => ({ text: reply, target: 'zh-CN' }),
+  );
+  await page.toggle('zh-CN');
+  await page.toggle('zh-CN');
+  expect(notices.at(-1)).toEqual(['正文无需翻译', 'retranslate']);
+
+  reply = '构造函数';
+  await page.retranslate();
+  expect(document.querySelector('p span[lang="zh-CN"]')?.textContent).toBe('构造函数');
 });

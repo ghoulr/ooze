@@ -21,6 +21,8 @@
   let settings = $state<Settings>();
   let reveal = $state(false);
   let status = $state<'storageHint' | 'savedHint' | 'saveFailed'>('storageHint');
+  let cacheStatus = $state<'cacheHint' | 'cacheCleared' | 'cacheClearFailed'>('cacheHint');
+  let clearingCache = $state(false);
   let models = $state<string[]>([]);
   let syncing = $state(false);
   let syncError = $state<'noModels' | 'syncFailed'>();
@@ -71,6 +73,18 @@
     const { id } = event.target as HTMLElement;
     if (id === 'base' || id === 'key') resetModels();
     if (settings && (id === 'model' || id === 'base')) settings.thinking = undefined;
+  }
+
+  async function clearCache() {
+    clearingCache = true;
+    try {
+      const result = await browser.runtime.sendMessage({ type: 'cache:clear' });
+      cacheStatus = result?.ok ? 'cacheCleared' : 'cacheClearFailed';
+    } catch {
+      cacheStatus = 'cacheClearFailed';
+    } finally {
+      clearingCache = false;
+    }
   }
 
   async function save(event: SubmitEvent) {
@@ -193,6 +207,10 @@
         <button class="save" type="submit">{status === 'savedHint' ? t.saved : t.save}</button>
       </footer>
     </form>
+    <div class="cache">
+      <span role="status">{t[cacheStatus]}</span>
+      <button type="button" disabled={clearingCache} onclick={clearCache}>{t.clearCache}</button>
+    </div>
   {/if}
 
   <section>
@@ -304,6 +322,19 @@
   footer { margin-top: 26px; display: flex; gap: 12px; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; }
   .save { background: var(--accent); border-radius: 9px; color: light-dark(white, #0c3024); font-weight: 600; padding: 10px 20px; white-space: nowrap; }
   .save:hover { background: light-dark(#19745c, #a3f3d0); }
+  .cache {
+    margin: -10px 0 22px;
+    padding: 0 6px;
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 13px;
+  }
+  .cache button { background: none; padding: 0; color: var(--accent); white-space: nowrap; }
+  .cache button:disabled { color: var(--muted); cursor: default; }
+  .cache button:enabled:hover { text-decoration: underline; }
   section { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px 9px; font-size: 13px; color: var(--accent); }
   strong { margin-right: 10px; color: light-dark(#2e433c, #daebe3); }
 </style>
