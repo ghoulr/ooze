@@ -24,8 +24,9 @@ export default defineBackground(() => {
     if (!tab.id) return;
     const settings = await preferences.getValue();
     if (!settings.model) return browser.runtime.openOptionsPage();
+    let topRestored: boolean;
     try {
-      await browser.tabs.sendMessage(tab.id, { type: 'toggle', target: targetLanguage(settings) });
+      topRestored = Boolean(await browser.tabs.sendMessage(tab.id, { type: 'restore' }, { frameId: 0 }));
     } catch {
       await action.setBadgeText({ tabId: tab.id, text: '!' });
       await action.setTitle({ tabId: tab.id, title: '请刷新网页后重试，浏览器内部页面不支持翻译' });
@@ -33,11 +34,41 @@ export default defineBackground(() => {
     }
     await action.setBadgeText({ tabId: tab.id, text: '' });
     await action.setTitle({ tabId: tab.id, title: defaultTitle });
+
+    const frameRestored = await browser.tabs.sendMessage(tab.id, { type: 'restore-frame' }).catch(() => false);
+    if (topRestored || frameRestored) return;
+
+    const target = targetLanguage(settings);
+    const topStarted = Boolean(await browser.tabs.sendMessage(tab.id, { type: 'translate', target }, { frameId: 0 }));
+    if (topStarted) return;
+
+    const frameStarted = await browser.tabs.sendMessage(tab.id, { type: 'translate-frame', target }).catch(() => false);
+    if (!frameStarted) {
+      await browser.tabs.sendMessage(tab.id, { type: 'notice', message: '没有找到需要翻译的正文' }, { frameId: 0 });
+    }
   });
 
   browser.runtime.onMessage.addListener((message, sender, respond) => {
     if (message.type === 'settings') {
       void browser.runtime.openOptionsPage();
+      return;
+    }
+    if (message.type === 'notice') {
+      if (!sender.tab?.id) {
+        respond({ ok: false });
+        return;
+      }
+      browser.tabs.sendMessage(
+        sender.tab.id,
+        { type: 'notice', message: message.message, action: message.action, fromFrame: true },
+        { frameId: 0 },
+      ).then(() => respond({ ok: true }), () => respond({ ok: false }));
+      return true;
+    }
+    if (message.type === 'retranslate') {
+      if (sender.tab?.id) {
+        void browser.tabs.sendMessage(sender.tab.id, { type: 'retranslate-frame' }).catch(() => {});
+      }
       return;
     }
     if (message.type === 'cache:get') {

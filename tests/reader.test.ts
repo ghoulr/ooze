@@ -147,3 +147,31 @@ test('excludes comment sections when article prose exists, without dropping comm
     </main>`);
   expect(articleBlocks(threadOnly).map(node => node.textContent)).toEqual(['Discussion', comment, prose]);
 });
+
+test('recovers a hero title and lead placed before main while ignoring site navbar headings', () => {
+  const prose = 'We followed the river past the old bridge and recorded how the current shifted along the gravel bar. '.repeat(4).trim();
+  const heroPage = documentOf(`
+    <header><h1>Site Name</h1><nav><a href="/about">About</a></nav></header>
+    <section class="hero">
+      <h1>Looped Transformers</h1>
+      <p>How repeated layers work in practice.</p>
+    </section>
+    <section class="content-grid"><main><p>${prose}</p></main></section>`);
+  expect(articleBlocks(heroPage).map(node => node.textContent)).toEqual([
+    'Looped Transformers', 'How repeated layers work in practice.', prose,
+  ]);
+
+  const flatHero = documentOf(`
+    <h1>Looped Transformers</h1>
+    <p>How repeated layers work in practice.</p>
+    <main><p>${prose}</p></main>
+    <p>Footer note</p>`);
+  expect(articleBlocks(flatHero).map(node => node.textContent)).toEqual([
+    'Looped Transformers', 'How repeated layers work in practice.', prose,
+  ]);
+
+  const bannerOnly = documentOf(`
+    <div role="banner"><h1>Site Name</h1><nav><a href="/about">About</a></nav></div>
+    <main><p>${prose}</p></main>`);
+  expect(articleBlocks(bannerOnly).map(node => node.textContent)).toEqual([prose]);
+});

@@ -16,8 +16,8 @@ const ignored = [
   '[role="doc-endnotes"]', '[role="doc-footnote"]', '[data-footnotes]',
 ].join(',');
 
-function contentRoot(doc: Document) {
-  return doc.querySelector('main, [role="main"]') ?? doc.body;
+export function contentRoot(doc: Document) {
+  return doc.querySelector<HTMLElement>('main, [role="main"]') ?? doc.body;
 }
 
 function isIgnored(node: HTMLElement) {
@@ -203,6 +203,22 @@ export function articleCandidates(doc: Document) {
   return Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates + ', br + br'));
 }
 
+function recoverExternalHeader(doc: Document, root: HTMLElement): HTMLElement[] {
+  const nodes = Array.from(doc.body.querySelectorAll<HTMLElement>('h1, p, main, [role="main"]'));
+  const before = nodes.slice(0, nodes.indexOf(root));
+  const index = before.findLastIndex(node =>
+    node.matches('h1') && !isIgnored(node) && hasText(node) &&
+    !node.closest('header, [role="banner"]')?.querySelector('nav, [role="navigation"]'));
+  if (index < 0) return [];
+  const title = before[index]!;
+  const header = title.parentElement;
+  if (!header || (!header.contains(root) && header.querySelector('nav, [role="navigation"]'))) return [title];
+  const lead = before.slice(index + 1).findLast(node =>
+    node.matches('p') && header.contains(node) && !isIgnored(node) && hasText(node) &&
+    !node.closest('details') && !node.querySelector('time'));
+  return lead ? [title, lead] : [title];
+}
+
 export function articleBlocks(doc: Document, candidates = articleCandidates(doc)) {
   const { nodes, selected } = extract(doc, candidates);
   const elements = nodes.map(blockElement);
@@ -218,6 +234,7 @@ export function articleBlocks(doc: Document, candidates = articleCandidates(doc)
   // Reader mode can separate the title and introductory paragraph from the body.
   const before = elements.slice(0, first);
   const title = before.findLastIndex(node => node.matches('h1') && hasText(node));
+  let preamble: HTMLElement[] = [];
   if (title >= 0) {
     selected.add(title);
     const header = elements[title]!.parentElement;
@@ -226,6 +243,9 @@ export function articleBlocks(doc: Document, candidates = articleCandidates(doc)
         header.contains(node) && !node.closest('details') && !node.querySelector('time'));
       if (lead >= 0) selected.add(lead);
     }
+  } else {
+    const root = contentRoot(doc);
+    if (root !== doc.body) preamble = recoverExternalHeader(doc, root);
   }
-  return includeFootnotes(nodes.filter((_, i) => selected.has(i)));
+  return includeFootnotes([...preamble, ...nodes.filter((_, i) => selected.has(i))]);
 }

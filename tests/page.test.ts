@@ -177,3 +177,47 @@ test('cached unchanged translations still offer retranslate so users can recover
   await page.retranslate();
   expect(document.querySelector('p span[lang="zh-CN"]')?.textContent).toBe('构造函数');
 });
+
+test('invalidates translated snapshots when a hash-routed SPA replaces main while keeping an external title', async () => {
+  const ch1 = 'We followed the river past the old bridge and recorded how the current shifted along the gravel bar. '.repeat(3).trim();
+  const ch2 = 'At dawn the tide retreated across the flats and left long ribbons of smooth sand behind. '.repeat(3).trim();
+  const { document } = parseHTML(
+    `<html><head></head><body><section class="hero"><h1>Field notes</h1></section><main><p>${ch1}</p></main></body></html>`,
+  );
+  Object.defineProperty(document, 'URL', { value: 'https://example.org/book#ch1', configurable: true });
+  for (const node of document.querySelectorAll<HTMLElement>('*')) node.checkVisibility = () => !node.hidden;
+
+  const emptyCache: PageCacheBridge = {
+    async read() { return {}; },
+    async write() {},
+    async remove() {},
+  };
+  const page = createPageTranslator(
+    document,
+    () => {},
+    emptyCache,
+    async (text) => ({ text: `zh:${Array.isArray(text) ? text[0] : text}`, target: 'zh-CN' }),
+  );
+  await page.toggle('zh-CN');
+  expect(document.querySelectorAll('span[lang="zh-CN"]')).toHaveLength(2);
+
+  // Hash route replaces <main> while keeping the external <h1> connected.
+  Object.defineProperty(document, 'URL', { value: 'https://example.org/book#ch2', configurable: true });
+  const next = document.createElement('p');
+  next.textContent = ch2;
+  next.checkVisibility = () => true;
+  document.querySelector('main')!.replaceChildren(next);
+
+  expect(page.restore()).toBe(false);
+  expect(document.querySelectorAll('span[lang="zh-CN"]')).toHaveLength(0);
+  await page.toggle('zh-CN');
+  expect(document.querySelector('main p span[lang="zh-CN"]')?.textContent).toBe(`zh:${ch2}`);
+
+  // Replacing <main> again while translated invalidates selection context immediately.
+  const ch3 = 'By afternoon the wind turned inland and carried the scent of pine over the dunes. '.repeat(3).trim();
+  const third = document.createElement('p');
+  third.textContent = ch3;
+  third.checkVisibility = () => true;
+  document.querySelector('main')!.replaceChildren(third);
+  expect(page.selectionContext(third.firstChild)).toBe(`Field notes\n\n${ch3}`);
+});

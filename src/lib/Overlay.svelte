@@ -6,6 +6,7 @@
   import { createPageTranslator, requestTranslation, type NoticeAction } from './page';
   import { theme } from './theme';
 
+  const isTop = window === window.top;
   let { host }: { host: HTMLElement } = $props();
   let selection: Source = { text: '', links: [] };
   let anchor: Node | null = null;
@@ -14,6 +15,7 @@
   let target = $state<Language>();
   let notice = $state('');
   let noticeAction = $state<NoticeAction>();
+  let noticeFromFrame = false;
   let x = $state(0);
   let y = $state(0);
   let height = $state(0);
@@ -23,19 +25,51 @@
   let timer: ReturnType<typeof setTimeout>;
   let request = 0;
 
-  const page = createPageTranslator(document, (message, action) => {
+  function showNotice(message: string, action?: NoticeAction, fromFrame = false) {
     clearTimeout(timer);
     notice = message;
     noticeAction = action;
+    noticeFromFrame = fromFrame;
     timer = setTimeout(() => {
       notice = '';
       noticeAction = undefined;
+      noticeFromFrame = false;
     }, action === 'settings' ? 8000 : action ? 5500 : 1800);
+  }
+
+  const page = createPageTranslator(document, (message, action) => {
+    if (isTop) return showNotice(message, action);
+    void browser.runtime.sendMessage({ type: 'notice', message, action }).then(
+      (res) => { if (!res?.ok) showNotice(message, action); },
+      () => showNotice(message, action),
+    );
   });
 
   onMount(() => {
-    function onMessage(message: { type: string; target: Language }) {
-      if (message.type === 'toggle') void page.toggle(message.target);
+    function onMessage(
+      message: { type: string; target?: Language; message?: string; action?: NoticeAction; fromFrame?: boolean },
+      _sender: unknown,
+      respond: (value?: unknown) => void,
+    ) {
+      if (message.type === 'restore' && isTop) {
+        respond(page.restore());
+      } else if (message.type === 'restore-frame' && !isTop) {
+        if (page.restore()) respond(true);
+      } else if (message.type === 'translate' && message.target && isTop) {
+        const started = page.canToggle();
+        if (started) void page.toggle(message.target);
+        respond(started);
+      } else if (message.type === 'translate-frame' && message.target && !isTop) {
+        if (window.innerWidth >= 100 && window.innerHeight >= 100 && page.canToggle()) {
+          void page.toggle(message.target);
+          respond(true);
+        }
+      } else if (message.type === 'notice' && isTop && message.message) {
+        showNotice(message.message, message.action, Boolean(message.fromFrame));
+        respond({ ok: true });
+      } else if (message.type === 'retranslate-frame' && !isTop) {
+        void page.retranslate();
+      }
     }
     browser.runtime.onMessage.addListener(onMessage);
     return () => {
@@ -50,6 +84,7 @@
     panel = undefined;
     notice = '';
     noticeAction = undefined;
+    noticeFromFrame = false;
     selection = { text: '', links: [] };
     anchor = null;
   }
@@ -94,9 +129,12 @@
   }
 
   function retranslate() {
+    const fromFrame = noticeFromFrame;
     notice = '';
     noticeAction = undefined;
-    void page.retranslate();
+    noticeFromFrame = false;
+    if (fromFrame) void browser.runtime.sendMessage({ type: 'retranslate' });
+    else void page.retranslate();
   }
 
   let left = $derived(Math.max(10, Math.min(x - 16, viewportWidth - width - 10)));

@@ -3,7 +3,7 @@ import { prepareArticle, translateArticle } from './article';
 import { decodeBatch, isOversized } from './batch';
 import { headings, readSource, renderTranslation } from './format';
 import type { Language } from './language';
-import { articleBlocks, articleCandidates, blockElement, hasText, InlineParagraph, type Block } from './reader';
+import { articleBlocks, articleCandidates, blockElement, contentRoot, hasText, InlineParagraph, type Block } from './reader';
 import type { Translation } from './translate';
 
 export type NoticeAction = 'settings' | 'retranslate';
@@ -97,9 +97,15 @@ export function createPageTranslator(
     current = undefined;
   }
 
+  function isSnapshotValid() {
+    if (!snapshot || snapshot.url !== doc.URL.split('#')[0]) return false;
+    const root = contentRoot(doc);
+    return snapshot.nodes.some(node => root.contains(blockElement(node)));
+  }
+
   function getArticle() {
     const url = doc.URL.split('#')[0]!;
-    if (snapshot && (snapshot.url !== url || !snapshot.nodes.some(node => node.isConnected))) {
+    if (snapshot && !isSnapshotValid()) {
       clear();
       snapshot = undefined;
     }
@@ -219,6 +225,23 @@ export function createPageTranslator(
     }
   }
 
+  function restore() {
+    if (!current) return false;
+    const intact = isSnapshotValid();
+    clear();
+    if (!intact) {
+      snapshot = undefined;
+      return false;
+    }
+    notify('已恢复原文');
+    return true;
+  }
+
+  function canToggle() {
+    const article = getArticle();
+    return Boolean(current || article.nodes.length);
+  }
+
   function toggle(target: Language) {
     return run(target, false);
   }
@@ -228,5 +251,5 @@ export function createPageTranslator(
     return run(lastTarget, true);
   }
 
-  return { toggle, retranslate, clear, selectionContext };
+  return { restore, canToggle, toggle, retranslate, clear, selectionContext };
 }
