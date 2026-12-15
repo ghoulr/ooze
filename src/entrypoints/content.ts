@@ -3,6 +3,7 @@ import Overlay from '@/lib/Overlay.svelte';
 
 export default defineContentScript({
   matches: ['http://*/*', 'https://*/*'],
+  runAt: 'document_end',
   cssInjectionMode: 'ui',
   async main(ctx) {
     const ui = await createShadowRootUi(ctx, {

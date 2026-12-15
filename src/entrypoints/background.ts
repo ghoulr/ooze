@@ -18,6 +18,8 @@ async function requestTranslation(text: string | string[], context: string, targ
 
 export default defineBackground(() => {
   const action = browser.action ?? browser.browserAction;
+  const manifest = browser.runtime.getManifest();
+  const defaultTitle = manifest.action?.default_title ?? manifest.browser_action?.default_title ?? '';
   action.onClicked.addListener(async (tab) => {
     if (!tab.id) return;
     const settings = await preferences.getValue();
@@ -27,7 +29,10 @@ export default defineBackground(() => {
     } catch {
       await action.setBadgeText({ tabId: tab.id, text: '!' });
       await action.setTitle({ tabId: tab.id, title: '请刷新网页后重试，浏览器内部页面不支持翻译' });
+      return;
     }
+    await action.setBadgeText({ tabId: tab.id, text: '' });
+    await action.setTitle({ tabId: tab.id, title: defaultTitle });
   });
 
   browser.runtime.onMessage.addListener((message, sender, respond) => {
