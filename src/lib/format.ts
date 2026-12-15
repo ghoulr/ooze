@@ -4,6 +4,10 @@ const marker = /<(\/?)(h[1-6]|strong|su[pb]|a\d+)>/g;
 const formatted = `${headings},strong,b,sup,sub,a[href]`;
 const scriptLinkStyle = 'text-decoration:none;border-bottom:none;padding-inline:.12em;font-size:inherit;line-height:inherit';
 
+export function stripMarkers(text: string) {
+  return text.replace(marker, '');
+}
+
 type Script = 'sup' | 'sub';
 
 export interface Source {
@@ -75,7 +79,7 @@ export function readSource(root: Element | ChildNode[], plain: string, range?: R
 
   const text = (Array.isArray(root) ? root.map(node => read(node)).join('') : read(root)).trim();
   // Never include hidden content or text outside the actual selection.
-  if (text.replace(marker, '').replace(/\s/g, '') !== plain.replace(/\s/g, '')) {
+  if (stripMarkers(text).replace(/\s/g, '') !== plain.replace(/\s/g, '')) {
     return { text: plain, links: [] };
   }
   return { text, links };
@@ -140,7 +144,7 @@ export function renderTranslation(target: HTMLElement, text: string, links: stri
   }
   if (stack.length > 1) {
     // An unclosed link must not turn the rest of the paragraph into a link.
-    target.textContent = text.replace(marker, '');
+    target.textContent = stripMarkers(text);
     return;
   }
   target.append(text.slice(offset));

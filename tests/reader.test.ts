@@ -122,3 +122,28 @@ test('retries past unlikely page wrappers and ignores non-title h1 elements', ()
     'Field notes', 'Summary', prose,
   ]);
 });
+
+test('excludes comment sections when article prose exists, without dropping comment-only threads or selection-comment wrappers', () => {
+  const prose = 'We followed the river past the old bridge and recorded how the current shifted along the gravel bar. '.repeat(6).trim();
+  const comment = 'Thanks for writing this up, I noticed the same shift near the downstream bend last week. '.repeat(3).trim();
+  const articleWithComments = documentOf(`
+    <span class="Header-headerHeight">
+      <div class="post">
+        <h1>Field notes</h1>
+        <div class="commentOnSelection">
+          <div id="postContent"><p>${prose}</p></div>
+        </div>
+        <div class="PostsPage-commentsSection">
+          <div class="CommentsListSection-root"><p>${comment}</p></div>
+        </div>
+      </div>
+    </span>`);
+  expect(articleBlocks(articleWithComments).map(node => node.textContent)).toEqual(['Field notes', prose]);
+
+  const threadOnly = documentOf(`
+    <main>
+      <h1>Discussion</h1>
+      <div class="comment-list"><p>${comment}</p><p>${prose}</p></div>
+    </main>`);
+  expect(articleBlocks(threadOnly).map(node => node.textContent)).toEqual(['Discussion', comment, prose]);
+});

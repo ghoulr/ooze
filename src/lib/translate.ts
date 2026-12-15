@@ -1,5 +1,5 @@
 import { apiUrl, authHeaders } from './api';
-import { decodeSingle, encodeBatch } from './batch';
+import { decodeBatch, encodeBatch, isOversized } from './batch';
 import { languages, type Language } from './language';
 import { thinkingParams } from './thinking';
 import type { Settings } from './settings';
@@ -7,13 +7,13 @@ import type { Settings } from './settings';
 export type Translation = { text: string; target: Language } | { error: string };
 
 function translationInput(text: string | string[], context: string) {
+  if (!context && !Array.isArray(text)) return text;
   const prefix = context ? `<context>\n${context}\n</context>\n\n` : '';
-  if (Array.isArray(text)) {
-    return prefix + 'Translate each passage separately, keeping terminology consistent. '
-      + 'Return only a JSON array of [id, translation] pairs. Keep each ID exactly once and link numbers local to each pair.'
-      + `\nBatch: ${encodeBatch(text)}`;
-  }
-  return context ? prefix + `Return only the translated passage, without a label or wrapper.\nTarget: ${text}` : text;
+  const passages = Array.isArray(text) ? text : [text];
+  return prefix + 'Translate only the passages in Batch' + (context ? ', not <context>' : '')
+    + ', keeping terminology consistent. Return only a JSON array of [id, translation] pairs. '
+    + 'Keep each ID exactly once and link numbers local to each pair.'
+    + `\nBatch: ${encodeBatch(passages)}`;
 }
 
 export async function translate(
@@ -52,6 +52,13 @@ export async function translate(
   const result = await response.json();
   const content = result?.choices?.[0]?.message?.content;
   const reply = typeof content === 'string' ? content.trim() : '';
-  const translated = Array.isArray(text) ? reply : decodeSingle(reply, text);
-  return translated ? { text: translated, target } : { error: '接口没有返回译文，请检查模型配置。' };
+  if (Array.isArray(text)) {
+    return reply ? { text: reply, target } : { error: '接口没有返回译文，请检查模型配置。' };
+  }
+  if (context) {
+    const [translated] = decodeBatch(reply, 1);
+    if (!translated || isOversized(text, translated)) return translate(settings, text, '');
+    return { text: translated, target };
+  }
+  return reply ? { text: reply, target } : { error: '接口没有返回译文，请检查模型配置。' };
 }

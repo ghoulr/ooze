@@ -87,7 +87,7 @@ test('other compatible endpoints receive no thinking fields unless selected', ()
   expect(thinkingParams({ ...settings, thinking: 'medium' })).toEqual({ reasoning_effort: 'medium' });
 });
 
-test('single and batched requests share a prefix and preserve paragraph-local formatting', async () => {
+test('single and batched context requests share one JSON protocol and prompt prefix', async () => {
   const messages: { content: string }[][] = [];
   using server = Bun.serve({
     hostname: '127.0.0.1',
@@ -95,37 +95,50 @@ test('single and batched requests share a prefix and preserve paragraph-local fo
     async fetch(request) {
       const body = await request.json() as { messages: { content: string }[] };
       messages.push(body.messages);
-      return Response.json({ choices: [{ message: { content: '译文' } }] });
+      return Response.json({ choices: [{ message: { content: JSON.stringify([['p1', 'タイトル']]) } }] });
     },
   });
   const settings = { apiBase: server.url.href, apiKey: '', model: 'test-model', targetLanguage: 'ja' } as const;
   const context = 'Title\n\nFirst link\n\nSecond link';
   const texts = ['<a1>First link</a1>', '<strong>Second <a1>link</a1></strong>'];
-  await translate(settings, 'Title', context);
+  expect(await translate(settings, 'Title', context)).toEqual({ text: 'タイトル', target: 'ja' });
   await translate(settings, texts, context);
   expect(messages[0]![0]).toEqual(messages[1]![0]);
   expect(messages[0]![0]!.content).toContain('Japanese');
-  for (const request of messages) expect(request[1]!.content.startsWith(`<context>\n${context}\n</context>\n`)).toBe(true);
-  expect(messages[0]!.map(m => m.content).join(' ')).not.toMatch(/JSON array|\[id, translation\]/i);
-  expect(messages[0]![1]!.content.endsWith('Target: Title')).toBe(true);
-  expect(messages[1]![1]!.content).toContain('JSON array');
+  for (const request of messages) {
+    expect(request[1]!.content.startsWith(`<context>\n${context}\n</context>\n`)).toBe(true);
+    expect(request[1]!.content).toContain('JSON array');
+  }
+  expect(messages[0]![1]!.content.endsWith(`Batch: ${JSON.stringify([['p1', 'Title']])}`)).toBe(true);
   expect(messages[1]![1]!.content.endsWith(`Batch: ${JSON.stringify([['p1', texts[0]], ['p2', texts[1]]])}`)).toBe(true);
 });
 
-test('single translations unwrap accidental batch replies without losing formatted links', async () => {
-  const first = '2026 年 8 月，我们发布了最新的<a1>风险报告</a1>。';
-  const second = '今天，我们发布了两项更新。<a1>1</a1>';
-  const replies = [JSON.stringify([['1', first]]), JSON.stringify([second]), '["你好"]'];
+test('single context requests retry without context on wrong IDs, malformed replies, or oversized dumps', async () => {
+  const requests: { content: string }[][] = [];
+  const replies = [
+    JSON.stringify([['p2', '错段']]), '欢迎来到 LessWrong！',
+    '[["p1","截断', '<h1><a1>欢迎来到 LessWrong！</a1></h1>',
+    JSON.stringify([['p1', '长'.repeat(500)]]), '欢迎来到 LessWrong！',
+  ];
   using server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,
-    fetch() {
+    async fetch(request) {
+      const body = await request.json() as { messages: { content: string }[] };
+      requests.push(body.messages);
       return Response.json({ choices: [{ message: { content: replies.shift() } }] });
     },
   });
   const settings = { apiBase: server.url.href, apiKey: '', model: 'test', targetLanguage: 'zh-CN' } as const;
-  const context = 'Risk report\n\nTwo updates';
-  expect(await translate(settings, 'Latest <a1>Risk Report</a1>', context)).toEqual({ text: first, target: 'zh-CN' });
-  expect(await translate(settings, 'Two updates.<a1>1</a1>', context)).toEqual({ text: second, target: 'zh-CN' });
-  expect(await translate(settings, '["Hello"]')).toEqual({ text: '["你好"]', target: 'zh-CN' });
+  const context = 'Welcome to LessWrong!\n\nBody text.';
+  expect(await translate(settings, 'Welcome to LessWrong!', context)).toEqual({ text: '欢迎来到 LessWrong！', target: 'zh-CN' });
+  expect(await translate(settings, '<h1><a1>Welcome to LessWrong!</a1></h1>', context)).toEqual({
+    text: '<h1><a1>欢迎来到 LessWrong！</a1></h1>',
+    target: 'zh-CN',
+  });
+  expect(await translate(settings, 'Welcome to LessWrong!', context)).toEqual({ text: '欢迎来到 LessWrong！', target: 'zh-CN' });
+  expect(requests).toHaveLength(6);
+  expect(requests[1]![1]!.content).toBe('Welcome to LessWrong!');
+  expect(requests[3]![1]!.content).toBe('<h1><a1>Welcome to LessWrong!</a1></h1>');
+  expect(requests[5]![1]!.content).toBe('Welcome to LessWrong!');
 });

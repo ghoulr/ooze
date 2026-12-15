@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { prepareArticle, translateArticle } from './article';
-import { decodeBatch } from './batch';
+import { decodeBatch, isOversized } from './batch';
 import { headings, readSource, renderTranslation } from './format';
 import type { Language } from './language';
 import { articleBlocks, articleCandidates, blockElement, hasText, InlineParagraph, type Block } from './reader';
@@ -116,18 +116,21 @@ export function createPageTranslator(doc: Document, notify: (message: string, er
       }
 
       const replies = items.length === 1 ? [result.text] : decodeBatch(result.text, items.length);
-      const missing: number[] = [];
+      const retry: [number, string][] = [];
       items.forEach(({ index, node, source }, i) => {
         if (!unchanged(index)) return;
         const reply = replies[i];
-        if (!reply) missing.push(index);
-        else if (reply !== texts[index] && reply !== source.text) {
+        if (!reply) {
+          if (items.length > 1) retry.push([index, context]);
+        } else if (isOversized(source.text, reply)) {
+          if (items.length > 1) retry.push([index, '']);
+        } else if (reply !== texts[index] && reply !== source.text) {
           lines.push(appendTranslation(node, reply, source.links, target));
         }
       });
-      // Retry missing or ambiguous IDs once, using the same worker and context.
-      for (const index of missing) {
-        if (!(await visit([index], context))) return false;
+      // Retry missing or oversized batch entries once, using the same worker.
+      for (const [index, nextContext] of retry) {
+        if (!(await visit([index], nextContext))) return false;
       }
       return true;
     }

@@ -43,8 +43,14 @@ function isVisible(node: HTMLElement) {
   return node.checkVisibility({ visibilityProperty: true, opacityProperty: true });
 }
 
+function isTruncated(node: HTMLElement) {
+  const style = node.ownerDocument.defaultView?.getComputedStyle?.(node);
+  return style?.whiteSpace === 'nowrap' && style.textOverflow === 'ellipsis' && node.scrollWidth > node.clientWidth;
+}
+
 export function hasText(node: Block) {
-  return isVisible(blockElement(node)) && /\p{L}/u.test(node.innerText);
+  const element = blockElement(node);
+  return isVisible(element) && !isTruncated(element) && /\p{L}/u.test(node.innerText);
 }
 
 export class InlineParagraph {
@@ -179,6 +185,20 @@ function includeFootnotes(body: Block[]) {
   return [...result];
 }
 
+function isCommentElement(el: Element) {
+  if (el.matches('#comments, #disqus_thread, [role="comment"], [data-comment-id]')) return true;
+  const cls = typeof el.className === 'string' ? el.className : '';
+  const tokens = `${el.id} ${cls}`.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[-_]+/g, ' ').toLowerCase();
+  return /\b(comments|comment (list|section|thread|tree|area|box|item|body))\b/.test(tokens);
+}
+
+function inComments(node: Block) {
+  for (let el: Element | null = blockElement(node); el && el !== el.ownerDocument.body; el = el.parentElement) {
+    if (isCommentElement(el)) return true;
+  }
+  return false;
+}
+
 export function articleCandidates(doc: Document) {
   return Array.from(contentRoot(doc).querySelectorAll<HTMLElement>(candidates + ', br + br'));
 }
@@ -186,7 +206,13 @@ export function articleCandidates(doc: Document) {
 export function articleBlocks(doc: Document, candidates = articleCandidates(doc)) {
   const { nodes, selected } = extract(doc, candidates);
   const elements = nodes.map(blockElement);
-  const first = elements.findIndex((node, i) => selected.has(i) && !node.matches(headings) && hasText(nodes[i]!));
+  const prose = (i: number) => !elements[i]!.matches(headings) && hasText(nodes[i]!);
+  if ([...selected].some(i => !inComments(nodes[i]!) && prose(i))) {
+    for (const i of selected) {
+      if (inComments(nodes[i]!)) selected.delete(i);
+    }
+  }
+  const first = elements.findIndex((_, i) => selected.has(i) && prose(i));
   if (first < 0) return [];
 
   // Reader mode can separate the title and introductory paragraph from the body.

@@ -48,3 +48,21 @@ test('selections stop using the old article when its content changes or disappea
   document.querySelectorAll('p').forEach(node => node.remove());
   expect(context('nav')).toBe('');
 });
+
+test('skips overflowing single-line ellipsis previews while keeping non-overflowing text', () => {
+  const { document, context } = reader(
+    '<article><p>Main article prose that belongs in the reading view.</p>'
+    + '<div class="collapsed">Collapsed preview text that overflows horizontally.</div>'
+    + '<div class="short">Short note that fits on one line.</div></article>',
+  );
+  const collapsed = document.querySelector<HTMLElement>('.collapsed')!;
+  const short = document.querySelector<HTMLElement>('.short')!;
+  Object.defineProperties(collapsed, { scrollWidth: { value: 900 }, clientWidth: { value: 300 } });
+  Object.defineProperties(short, { scrollWidth: { value: 200 }, clientWidth: { value: 300 } });
+  Object.defineProperty(document.defaultView, 'getComputedStyle', {
+    value: (el: HTMLElement) => el === collapsed || el === short
+      ? { whiteSpace: 'nowrap', textOverflow: 'ellipsis' }
+      : { whiteSpace: 'normal', textOverflow: 'clip' },
+  });
+  expect(context('p')).toBe('Main article prose that belongs in the reading view.\n\nShort note that fits on one line.');
+});

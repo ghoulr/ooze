@@ -1,3 +1,5 @@
+import { stripMarkers } from './format';
+
 function paragraphId(index: number) {
   return `p${index + 1}`;
 }
@@ -17,17 +19,6 @@ function parseArray(text: string): unknown[] | undefined {
   }
 }
 
-export function decodeSingle(text: string, source: string) {
-  const rows = parseArray(text);
-  if (rows?.length !== 1 || parseArray(source.trim())) return text;
-  const row = rows[0];
-  if (typeof row === 'string') return row.trim();
-  if (Array.isArray(row) && row.length === 2 && /^p?\d+$/.test(row[0]) && typeof row[1] === 'string') {
-    return row[1].trim();
-  }
-  return text;
-}
-
 export function decodeBatch(text: string, count: number) {
   const translations = new Map<string, string | undefined>();
   const rows = parseArray(text);
@@ -39,4 +30,8 @@ export function decodeBatch(text: string, count: number) {
     translations.set(id, valid ? value.trim() : undefined);
   }
   return Array.from({ length: count }, (_, i) => translations.get(paragraphId(i)));
+}
+
+export function isOversized(source: string, translated: string) {
+  return stripMarkers(translated).trim().length > Math.max(400, stripMarkers(source).trim().length * 8);
 }
